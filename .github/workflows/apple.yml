@@ -57,7 +57,7 @@ jobs:
   apple:
     name: Apple
     if: ${{ inputs.verify_run_id == '' && !inputs.native_playback_only && !inputs.public_guest_only }}
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -336,7 +336,7 @@ jobs:
   native-playback-probe:
     name: Native Mac playback probe
     if: ${{ inputs.native_playback_only && !inputs.public_guest_only }}
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -372,7 +372,7 @@ jobs:
   public-guest-probe:
     name: Official public guest research
     if: ${{ inputs.public_guest_only }}
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -416,7 +416,7 @@ jobs:
     name: Exact Mac package startup (${{ matrix.replica }})
     needs: apple
     if: ${{ always() && !inputs.native_playback_only && !inputs.public_guest_only && inputs.macos && (needs.apple.result == 'success' || inputs.verify_run_id != '') }}
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 15
     permissions:
       contents: read
