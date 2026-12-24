@@ -303,4 +303,64 @@ void main() {
     expect(await BackupService.readFile(file), containsPair('backupVersion', 3));
     await dir.delete(recursive: true);
   });
+
+  test('FollowStore.mergeAll preserves local order, backfills empty fields and appends novel rooms', () async {
+    final localOne = LiveRoom(platform: 'douyu', roomId: '1', nick: 'LocalOne');
+    final localTwo = LiveRoom(platform: 'twitch', roomId: 'Alice');
+    await store.follows.add(localOne);
+    await store.follows.add(localTwo);
+    final beforeDates = await store.roomListPreferences.followedAt();
+
+    final added = await store.follows.mergeAll([
+      LiveRoom(platform: 'douyu', roomId: '1', nick: 'RemoteOne', title: 'FilledTitle', cover: 'https://img/1.jpg'),
+      LiveRoom(platform: 'twitch', roomId: 'alice', nick: 'AliceNick', avatar: 'https://img/a.jpg'),
+      LiveRoom(platform: 'bilibili', roomId: '99', nick: 'NewRoom'),
+      LiveRoom(platform: 'douyu', roomId: 'null'),
+    ]);
+
+    expect(added, 1);
+    final rooms = await store.follows.all();
+    expect([for (final r in rooms) r.identityKey], ['douyu:1', 'twitch:alice', 'bilibili:99']);
+    expect(rooms[0].nick, 'LocalOne', reason: 'non-empty local nick stays');
+    expect(rooms[0].title, 'FilledTitle', reason: 'empty local title is backfilled');
+    expect(rooms[0].cover, 'https://img/1.jpg');
+    expect(rooms[1].roomId, 'Alice', reason: 'local roomId spelling stays');
+    expect(rooms[1].nick, 'AliceNick');
+    expect(rooms[1].avatar, 'https://img/a.jpg');
+    expect(await store.roomListPreferences.followedAt(), beforeDates, reason: 'existing follow dates stay untouched');
+  });
+
+  test('TagStore.mergeAll resolves tag ID collisions with fresh IDs and remaps room assignments', () async {
+    await store.tags.replaceAll(
+      const [StoreTag(id: 'shared-id', name: 'Gaming', description: 'Local gaming')],
+      {
+        'douyu:1': ['shared-id'],
+      },
+    );
+
+    final idMap = await store.tags.mergeAll(
+      const [
+        StoreTag(id: 'remote-gaming', name: 'gaming', description: 'Remote gaming'),
+        StoreTag(id: 'shared-id', name: 'Music', description: 'Remote music'),
+      ],
+      {
+        'douyu:2': ['remote-gaming'],
+        'douyu:3': ['shared-id'],
+        'douyu:1': ['shared-id'],
+      },
+    );
+
+    final tags = await store.tags.all();
+    expect(tags, hasLength(2));
+    expect(tags[0].id, 'shared-id');
+    expect(tags[0].name, 'Gaming');
+    expect(tags[0].description, 'Local gaming');
+    expect(tags[1].name, 'Music');
+    expect(tags[1].id, isNot('shared-id'), reason: 'colliding novel tag gets a fresh ID');
+    expect(idMap['remote-gaming'], 'shared-id');
+    expect(idMap['shared-id'], tags[1].id);
+    expect(await store.tags.tagsOf(LiveRoom(platform: 'douyu', roomId: '2')), ['shared-id']);
+    expect(await store.tags.tagsOf(LiveRoom(platform: 'douyu', roomId: '3')), [tags[1].id]);
+    expect(await store.tags.tagsOf(LiveRoom(platform: 'douyu', roomId: '1')), ['shared-id', tags[1].id]);
+  });
 }

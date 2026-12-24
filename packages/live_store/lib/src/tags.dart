@@ -210,6 +210,69 @@ final class TagStore {
     }
   });
 
+  /// Merges [incomingTags] and [incomingAssignments] into existing tags in one
+  /// transaction. Tags match case-insensitively by name (keeping the local tag
+  /// on match); novel tags whose id collides with an existing differently-named
+  /// tag receive a fresh unique id. Room assignments are unioned in order.
+  /// Returns a map from incoming tag id to stored tag id for cascade remapping.
+  Future<Map<String, String>> mergeAll(List<StoreTag> incomingTags, Map<String, List<String>> incomingAssignments) =>
+      _db.write(_tables, () async {
+        final existingTags = await all();
+        final currentAssignments = {
+          for (final MapEntry(:key, :value) in (await assignments()).entries) key: [...value],
+        };
+        final byName = {for (final tag in existingTags) tag.name.trim().toLowerCase(): tag};
+        final usedIds = {for (final tag in existingTags) tag.id};
+        final idMap = <String, String>{};
+        final addedTags = <StoreTag>[];
+
+        for (final tag in incomingTags) {
+          final cleanName = tag.name.trim();
+          if (cleanName.isEmpty) continue;
+          final folded = cleanName.toLowerCase();
+          final existing = byName[folded];
+          if (existing != null) {
+            if (tag.id.isNotEmpty) idMap.putIfAbsent(tag.id, () => existing.id);
+            continue;
+          }
+          final id = tag.id.isEmpty || usedIds.contains(tag.id) ? _newId(usedIds) : tag.id;
+          usedIds.add(id);
+          final created = StoreTag(id: id, name: cleanName, description: tag.description.trim());
+          byName[folded] = created;
+          if (tag.id.isNotEmpty) idMap.putIfAbsent(tag.id, () => id);
+          addedTags.add(created);
+        }
+
+        if (addedTags.isNotEmpty) {
+          final maxPos = (await _db.rows('SELECT COALESCE(MAX(position), -1) AS p FROM tags')).single.read<int>('p');
+          var position = maxPos + 1;
+          for (final tag in addedTags) {
+            await _db.run('INSERT INTO tags (id, position, name, description) VALUES (?, ?, ?, ?)', [
+              tag.id,
+              position++,
+              tag.name,
+              tag.description,
+            ]);
+          }
+        }
+
+        for (final MapEntry(key: room, value: incomingIds) in incomingAssignments.entries) {
+          final roomIds = currentAssignments.putIfAbsent(room, () => []);
+          var changed = false;
+          for (final raw in incomingIds) {
+            final trimmed = raw.trim();
+            if (trimmed.isEmpty) continue;
+            final mapped = idMap[trimmed] ?? trimmed;
+            if (!usedIds.contains(mapped) || roomIds.contains(mapped)) continue;
+            roomIds.add(mapped);
+            changed = true;
+          }
+          if (changed) await _assign(room, roomIds, known: usedIds);
+        }
+
+        return Map.unmodifiable(idMap);
+      });
+
   /// Moves the assignments of [from] to [to] (identity migration), joining
   /// both when [to] already has tags.
   Future<void> moveRoom(String from, String to) => _db.write(_tables, () async {

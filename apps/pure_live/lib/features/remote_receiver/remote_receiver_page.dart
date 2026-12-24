@@ -21,7 +21,8 @@ import 'package:pure_live/shared/settings/settings_text_presenter.dart';
 /// Makes the page's sync service (tests replace it).
 final Provider<RemoteSyncService Function()> remoteSyncServiceProvider = Provider<RemoteSyncService Function()>((ref) {
   final store = ref.watch(storeProvider);
-  return () => RemoteSyncService(store);
+  final backup = ref.watch(backupServiceProvider);
+  return () => RemoteSyncService(store, backup: backup);
 });
 
 /// The width from which the page lays out two columns (U.11c S2).
@@ -30,8 +31,8 @@ const double remoteSyncTwoColumns = 840;
 /// Who another device is: its name and the line under it.
 typedef _Peer = ({String name, String ip, int port, String detail});
 
-/// One box of [_SyncPartsDialog]: the part and its words.
-typedef _PartRow = ({SyncPart part, String text});
+/// One box of [_SyncPartsDialog]: the part and its words for a [RestoreMode].
+typedef _PartRow = ({SyncPart part, String Function(RestoreMode mode) text});
 
 /// Device sync (3.x `lib/modules/remote_receiver`, docs/A-界面设计/A12-账号和数据界面/A12.6-设备同步).
 ///
@@ -164,7 +165,7 @@ class _RemoteReceiverPageState extends ConsumerState<RemoteReceiverPage> {
       return;
     }
     if (!mounted) return;
-    final parts = await showAppDialog<Set<SyncPart>>(
+    final choice = await showAppDialog<RemoteSyncImportChoice>(
       context: context,
       builder: (_) => _SyncPartsDialog(
         title: i18n('remote_sync_send'),
@@ -174,7 +175,10 @@ class _RemoteReceiverPageState extends ConsumerState<RemoteReceiverPage> {
         ),
         rows: [
           for (final MapEntry(key: part, value: count) in counts.entries)
-            (part: part, text: i18n('remote_sync_part_count', args: {'part': i18n(part.labelKey), 'count': '$count'})),
+            (
+              part: part,
+              text: (_) => i18n('remote_sync_part_count', args: {'part': i18n(part.labelKey), 'count': '$count'}),
+            ),
         ],
         always: held.difference(counts.keys.toSet()),
         locked: !partial,
@@ -183,15 +187,15 @@ class _RemoteReceiverPageState extends ConsumerState<RemoteReceiverPage> {
         confirmKey: const ValueKey('remote-sync-confirm'),
       ),
     );
-    if (parts == null || !mounted) return;
+    if (choice == null || !mounted) return;
     final pairing = code ?? await _askPairingCode(peer, action: i18n('remote_sync_send_action'));
     if (pairing == null) return;
-    final ok = await _service.send(peer.ip, peer.port, pairing, parts: partial ? parts : null);
+    final ok = await _service.send(peer.ip, peer.port, pairing, parts: partial ? choice.parts : null);
     AppNavigator.toast(i18n(ok ? 'remote_sync_send_success' : 'remote_sync_send_failed'));
   }
 
   /// Receive: the code, then what the other device's settings change, each
-  /// part ticked, then apply the ticked ones (c2, S1; J05.1).
+  /// part ticked with merge/replace mode, then apply the ticked ones (c2, S1; J05.1).
   Future<void> _receive(_Peer peer, {String? code}) async {
     final pairing = code ?? await _askPairingCode(peer, action: i18n('remote_sync_receive_action'));
     if (pairing == null || !mounted) return;
@@ -210,7 +214,7 @@ class _RemoteReceiverPageState extends ConsumerState<RemoteReceiverPage> {
     if (!mounted) return;
     final styles = context.textStyles;
     final colors = Theme.of(context).colorScheme;
-    final parts = await showAppDialog<Set<SyncPart>>(
+    final choice = await showAppDialog<RemoteSyncImportChoice>(
       context: context,
       builder: (_) => _previewDialog(
         settings,
@@ -226,25 +230,42 @@ class _RemoteReceiverPageState extends ConsumerState<RemoteReceiverPage> {
         confirmKey: const ValueKey('remote-sync-receive-confirm'),
       ),
     );
-    if (parts == null || !mounted) return;
-    final ok = await _service.apply(settings, parts: parts);
-    AppNavigator.toast(i18n(ok ? 'remote_sync_receive_success' : 'remote_sync_receive_failed'));
+    if (choice == null || !mounted) return;
+    if (choice.mode == RestoreMode.replace) {
+      final replaceFollows = !syncPartsSplittable(settings) || choice.parts.contains(SyncPart.follows);
+      final sure = await confirmReplaceRestore(
+        context,
+        scope: BackupScope.all,
+        liveAlertImpact: replaceFollows ? preview.liveAlertImpact : (removed: 0, pauses: false),
+      );
+      if (!sure || !mounted) return;
+    }
+    final ok = await _service.apply(
+      settings,
+      parts: choice.parts,
+      mode: choice.mode,
+      expectedFingerprint: preview.fingerprint,
+    );
+    AppNavigator.toast(
+      i18n(ok ? 'remote_sync_receive_success' : (_service.lastErrorKey ?? 'remote_sync_receive_failed')),
+    );
   }
 
-  /// Another device sends its settings: who, what they change, each part
-  /// ticked; "拒绝" / "允许" and no closing outside (c8; J05.1). Null
-  /// refuses them.
-  Future<Set<SyncPart>?> _chooseIncoming(String remoteAddress, Map<String, Object?> settings) async {
+  /// Another device sends its settings: who, what they change, merge/replace
+  /// mode, each part ticked; "拒绝" / "允许" and no closing outside (c8; J05.1).
+  /// Null refuses them.
+  Future<RemoteSyncImportChoice?> _chooseIncoming(String remoteAddress, Map<String, Object?> settings) async {
     if (!mounted) return null;
+    final store = ref.read(storeProvider);
     final RestorePreview preview;
     try {
-      preview = await previewRestore(ref.read(storeProvider), settings, BackupScope.all);
+      preview = await previewRestore(store, settings, BackupScope.all);
     } on FormatException {
       return null;
     }
     if (!mounted) return null;
     final name = _service.nameOf(remoteAddress);
-    return await showAppDialog<Set<SyncPart>>(
+    final choice = await showAppDialog<RemoteSyncImportChoice>(
       context: context,
       dismissible: false,
       builder: (_) => _previewDialog(
@@ -263,11 +284,26 @@ class _RemoteReceiverPageState extends ConsumerState<RemoteReceiverPage> {
         confirmKey: const ValueKey('remote-sync-allow'),
       ),
     );
+    if (choice == null || !mounted) return null;
+    if (choice.mode == RestoreMode.replace) {
+      final replaceFollows = !syncPartsSplittable(settings) || choice.parts.contains(SyncPart.follows);
+      final sure = await confirmReplaceRestore(
+        context,
+        scope: BackupScope.all,
+        liveAlertImpact: replaceFollows ? preview.liveAlertImpact : (removed: 0, pauses: false),
+      );
+      if (!sure || !mounted) return null;
+    }
+    if (preview.fingerprint != null && await computeRestoreFingerprint(store) != preview.fingerprint) {
+      AppNavigator.toast(i18n('backup_restore_stale'));
+      return null;
+    }
+    return choice;
   }
 
-  /// What [settings] change ([preview]), one ticked box per part they hold
-  /// (the receive and the incoming send share it); the old flat file has no
-  /// parts to pick and goes whole.
+  /// What [settings] change ([preview]), a merge/replace switcher and one
+  /// ticked box per part they hold (the receive and the incoming send share
+  /// it); the old flat file has no parts to pick and goes whole.
   Widget _previewDialog(
     Map<String, Object?> settings,
     RestorePreview preview, {
@@ -292,19 +328,18 @@ class _RemoteReceiverPageState extends ConsumerState<RemoteReceiverPage> {
       if (preview.settingsInFile > 0 && held.contains(SyncPart.settings))
         (
           part: SyncPart.settings,
-          text: i18n(
+          text: (_) => i18n(
             'remote_sync_preview_settings',
             args: {'count': '${preview.settingsInFile}', 'changed': '${preview.settingsChanged}'},
           ),
         ),
       for (final part in preview.parts)
-        // Device sync still writes the file's lists as they are (覆盖).
         if (SyncPart.of(part.kind) case final sync? when held.contains(sync))
-          (part: sync, text: restorePartText(part, RestoreMode.replace)),
+          (part: sync, text: (mode) => restorePartText(part, mode)),
       if (held.contains(SyncPart.accounts))
         (
           part: SyncPart.accounts,
-          text: preview.accounts > 0
+          text: (_) => preview.accounts > 0
               ? i18n('backup_preview_accounts', args: {'count': '${preview.accounts}'})
               : i18n('remote_sync_preview_accounts_empty'),
         ),
@@ -322,7 +357,10 @@ class _RemoteReceiverPageState extends ConsumerState<RemoteReceiverPage> {
       always: held.difference({for (final row in rows) row.part}),
       lines: [if (!held.contains(SyncPart.accounts)) i18n('remote_sync_preview_no_accounts')],
       locked: !splittable,
+      allowModeChoice: true,
+      preview: preview,
       note: i18n('remote_sync_preview_warning'),
+      mergeNote: i18n('remote_sync_preview_merge_note'),
       contentKey: const ValueKey('remote-sync-preview'),
       cancelLabel: cancelLabel,
       cancelKey: cancelKey,
@@ -935,7 +973,10 @@ class _SyncPartsDialog extends StatefulWidget {
     this.lines = const [],
     this.always = const {},
     this.locked = false,
+    this.allowModeChoice = false,
+    this.preview,
     this.note,
+    this.mergeNote,
     this.contentKey,
     this.cancelLabel,
     this.cancelKey,
@@ -962,8 +1003,17 @@ class _SyncPartsDialog extends StatefulWidget {
 
   final bool locked;
 
-  /// A small line at the bottom.
+  /// Whether to show the [RestoreMode] (merge/replace) switcher.
+  final bool allowModeChoice;
+
+  /// Optional restore preview used to surface live-alert preservation/pruning.
+  final RestorePreview? preview;
+
+  /// A small line at the bottom (shown in replace mode when [allowModeChoice]).
   final String? note;
+
+  /// Optional line shown in merge mode when [allowModeChoice] is true.
+  final String? mergeNote;
 
   final Key? contentKey;
   final String confirmLabel;
@@ -981,6 +1031,7 @@ class _SyncPartsDialogState extends State<_SyncPartsDialog> {
     for (final row in widget.rows)
       if (widget.locked || !row.part.optIn) row.part,
   };
+  RestoreMode _mode = RestoreMode.merge;
 
   bool get _all => _chosen.length == widget.rows.length;
 
@@ -990,7 +1041,9 @@ class _SyncPartsDialogState extends State<_SyncPartsDialog> {
   /// part left out does not hold them back.
   bool get _withAlways => widget.rows.every((row) => row.part.optIn || _chosen.contains(row.part));
 
-  void _done() => Navigator.of(context).pop(<SyncPart>{..._chosen, if (_withAlways) ...widget.always});
+  void _done() =>
+      Navigator.of(context)
+          .pop<RemoteSyncImportChoice>((parts: <SyncPart>{..._chosen, if (_withAlways) ...widget.always}, mode: _mode));
 
   @override
   Widget build(BuildContext context) {
@@ -998,6 +1051,11 @@ class _SyncPartsDialogState extends State<_SyncPartsDialog> {
     final colors = Theme.of(context).colorScheme;
     final locked = widget.locked;
     final none = _chosen.isEmpty;
+    final preview = widget.preview;
+    final affectsFollows = locked || _chosen.contains(SyncPart.follows);
+    final activeNote = widget.allowModeChoice && _mode == RestoreMode.merge
+        ? (widget.mergeNote ?? widget.note)
+        : widget.note;
     return AppDialog(
       title: widget.title,
       message: widget.message,
@@ -1007,9 +1065,13 @@ class _SyncPartsDialogState extends State<_SyncPartsDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (widget.allowModeChoice) ...[
+            RestoreModeSelector(mode: _mode, onChanged: (next) => setState(() => _mode = next)),
+            const SizedBox(height: 12),
+          ],
           ...widget.header,
           SyncPartsPicker(
-            options: [for (final row in widget.rows) (part: row.part, label: row.text)],
+            options: [for (final row in widget.rows) (part: row.part, label: row.text(_mode))],
             selected: _chosen,
             locked: locked,
             allKey: const ValueKey('remote-sync-part-all'),
@@ -1028,7 +1090,33 @@ class _SyncPartsDialogState extends State<_SyncPartsDialog> {
               padding: const EdgeInsets.fromLTRB(4, 6, 0, 6),
               child: Text(line, style: styles.t14.copyWith(color: colors.onSurfaceVariant)),
             ),
-          if (widget.note case final note?) ...[
+          if (widget.allowModeChoice &&
+              preview != null &&
+              _mode == RestoreMode.merge &&
+              preview.preservesLiveAlertsOnMerge)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 6, 0, 2),
+              child: Text(
+                i18n('backup_preview_live_alert_preserved'),
+                style: styles.t12.copyWith(color: colors.onSurfaceVariant),
+              ),
+            ),
+          if (widget.allowModeChoice &&
+              preview != null &&
+              _mode == RestoreMode.replace &&
+              affectsFollows &&
+              preview.liveAlertImpact.removed > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 6, 0, 2),
+              child: Text(
+                [
+                  i18n('backup_replace_live_alert_pruned', args: {'count': '${preview.liveAlertImpact.removed}'}),
+                  if (preview.liveAlertImpact.pauses) i18n('backup_replace_live_alert_paused'),
+                ].join('\n'),
+                style: styles.t12.copyWith(color: colors.error),
+              ),
+            ),
+          if (activeNote case final note?) ...[
             const SizedBox(height: 8),
             Text(
               note,

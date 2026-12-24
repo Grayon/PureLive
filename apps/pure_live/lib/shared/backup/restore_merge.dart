@@ -11,7 +11,8 @@ import 'package:pure_live/shared/backup/backup_iptv.dart';
 
 /// The 合并 restore: the file's lists join the device's (a union — nothing
 /// that is here goes), and the single values it carries (a setting, the
-/// multi-view arrangement, the sign-ins) overwrite.
+/// multi-view arrangement, the sign-ins) overwrite while preserving this
+/// device's live-alert scope.
 ///
 /// 3.x and [BackupService.restoreAll] replace every list the file has, which
 /// is why 72 follows and a 61-room file used to end at 61; merging is what
@@ -23,6 +24,7 @@ Future<void> mergeBackup(
   Map<String, Object?> json,
   BackupScope scope, {
   IptvLibrary? iptv,
+  String? expectedFingerprint,
 }) => service.runExclusive(() async {
   BackupService.checkVersion(json);
   final snapshot = LegacySnapshot.fromBackup(json);
@@ -41,7 +43,10 @@ Future<void> mergeBackup(
   final queue = scope == BackupScope.follows ? null : SavedRoomQueueStore.inBackup(json);
   final schedules = scope == BackupScope.follows ? null : RoomScheduleStore.inBackup(json);
   final liveOpen = scope == BackupScope.follows ? null : RoomLiveOpenStore.inBackup(json);
-  if (snapshot.follows case final rooms?) await _unionFollows(store, rooms);
+  if (expectedFingerprint != null && await computeRestoreFingerprint(store) != expectedFingerprint) {
+    throw const RestoreStaleException();
+  }
+  if (snapshot.follows case final rooms?) await store.follows.mergeAll(rooms);
   if (snapshot.followAreas case final areas?) await _unionAreas(store, areas);
   if (scope == BackupScope.follows) {
     if (listMetadata != null) await store.roomListPreferences.restore(listMetadata, merge: true);
@@ -52,24 +57,24 @@ Future<void> mergeBackup(
   if (notes != null) await store.roomTools.mergeNotes(notes);
   if (associations != null) await store.roomTools.mergeAssociations(associations);
   if (markedUsers != null) await store.roomTools.mergeMarkedUsers(markedUsers);
-  await store.settings.setAll(snapshot.settings);
-  if (snapshot.history case final rooms?) await _unionHistory(store, rooms);
+
+  // Merge tags before applying settings and open-on-live rules so colliding
+  // tag IDs and name-based merges share one idMap across both consumers.
+  var tagIdMap = const <String, String>{};
   if (snapshot.tags != null || snapshot.roomTags != null) {
-    await _unionTags(store, snapshot.tags ?? const [], snapshot.roomTags ?? const {});
+    tagIdMap = await store.tags.mergeAll(snapshot.tags ?? const [], snapshot.roomTags ?? const {});
   }
+
+  await _mergeSettings(store, snapshot.settings, tagIdMap: tagIdMap);
+  if (snapshot.history case final rooms?) await _unionHistory(store, rooms);
   // Preference references retain their actual IDs; never retarget the role
   // or a priority tag through the legacy name-based tag merge.
   if (listMetadata != null) await store.roomListPreferences.restore(listMetadata, merge: true);
   if (liveOpen != null) {
-    final localByName = {for (final tag in await store.tags.all()) tag.name.trim().toLowerCase(): tag.id};
-    final tagIds = {
-      for (final tag in snapshot.tags ?? const <StoreTag>[])
-        tag.id: localByName[tag.name.trim().toLowerCase()] ?? tag.id,
-    };
     await store.roomLiveOpen.restore([
       for (final rule in liveOpen)
         if (rule.tagId case final tag?)
-          RoomLiveOpenRule.tag(id: rule.id, tag: tagIds[tag] ?? tag, enabled: false)
+          RoomLiveOpenRule.tag(id: rule.id, tag: tagIdMap[tag] ?? tag, enabled: false)
         else
           rule,
     ], merge: true);
@@ -88,14 +93,62 @@ Future<void> mergeBackup(
   if (multiviewSessionIn(json) case final session?) await writeMultiviewSession(store.meta, session);
 });
 
-Future<void> _unionFollows(LiveStore store, List<LiveRoom> incoming) async {
-  final current = await store.follows.all();
-  final known = {for (final room in current) room.identityKey};
-  final novel = [
-    for (final room in incoming)
-      if (!known.contains(room.identityKey)) room,
-  ];
-  if (novel.isNotEmpty) await store.follows.replaceAll([...current, ...novel]);
+/// Applies incoming [settings] during a merge restore while preserving this
+/// device's live-alert choice and unioning explicit alert room/tag scopes
+/// (remapping incoming tag IDs through [tagIdMap]).
+Future<void> _mergeSettings(
+  LiveStore store,
+  Map<Setting<Object>, Object> settings, {
+  required Map<String, String> tagIdMap,
+}) async {
+  if (settings.isEmpty) return;
+  final merged = Map<Setting<Object>, Object>.of(settings);
+  final localHasEnabled = store.settings.isSet(Settings.liveAlertEnabled);
+  final localRooms = store.settings.get(Settings.liveAlertRoomKeys);
+  final localTags = store.settings.get(Settings.liveAlertTagIds);
+  final localHasExplicitTargets = localRooms.isNotEmpty || localTags.isNotEmpty;
+  final localHasChoice = localHasEnabled || localHasExplicitTargets;
+
+  if (localHasEnabled) merged.remove(Settings.liveAlertEnabled);
+
+  if (merged.containsKey(Settings.liveAlertRoomKeys)) {
+    final incomingRooms = (merged[Settings.liveAlertRoomKeys]! as List).cast<String>();
+    if (localHasExplicitTargets) {
+      merged[Settings.liveAlertRoomKeys] = [
+        ...localRooms,
+        for (final key in incomingRooms)
+          if (!localRooms.contains(key)) key,
+      ];
+    } else if (localHasChoice) {
+      // Preserve an explicit local "alert all" or "alerts off" scope instead
+      // of narrowing it to the backup's room subset.
+      merged.remove(Settings.liveAlertRoomKeys);
+    }
+  }
+
+  if (merged.containsKey(Settings.liveAlertTagIds)) {
+    final incomingTags = [
+      for (final id in (merged[Settings.liveAlertTagIds]! as List).cast<String>()) tagIdMap[id] ?? id,
+    ];
+    if (localHasExplicitTargets) {
+      final seen = localTags.toSet();
+      merged[Settings.liveAlertTagIds] = [
+        ...localTags,
+        for (final id in incomingTags)
+          if (seen.add(id)) id,
+      ];
+    } else if (localHasChoice) {
+      merged.remove(Settings.liveAlertTagIds);
+    } else {
+      final seen = <String>{};
+      merged[Settings.liveAlertTagIds] = [
+        for (final id in incomingTags)
+          if (seen.add(id)) id,
+      ];
+    }
+  }
+
+  if (merged.isNotEmpty) await store.settings.setAll(merged);
 }
 
 Future<void> _unionAreas(LiveStore store, List<LiveArea> incoming) async {
@@ -118,35 +171,6 @@ Future<void> _unionHistory(LiveStore store, List<LiveRoom> incoming) async {
       if (!known.contains(room.identityKey)) room,
   ];
   if (novel.isNotEmpty) await store.history.replaceAll([...current, ...novel]);
-}
-
-/// Groups join by name (the case-insensitive one the store keeps); a name
-/// on both sides keeps the device's group and takes the file's rooms.
-Future<void> _unionTags(LiveStore store, List<StoreTag> incoming, Map<String, List<String>> roomTags) async {
-  final tags = await store.tags.all();
-  final assignments = {
-    for (final MapEntry(:key, :value) in (await store.tags.assignments()).entries) key: [...value],
-  };
-  final byName = {for (final tag in tags) tag.name.toLowerCase(): tag};
-  final ids = <String, String>{};
-  for (final tag in incoming) {
-    final kept = byName[tag.name.toLowerCase()];
-    if (kept != null) {
-      ids[tag.id] = kept.id;
-    } else {
-      byName[tag.name.toLowerCase()] = tag;
-      ids[tag.id] = tag.id;
-      tags.add(tag);
-    }
-  }
-  for (final MapEntry(key: room, value: fileIds) in roomTags.entries) {
-    final roomIds = assignments.putIfAbsent(room, () => []);
-    for (final id in fileIds) {
-      final mapped = ids[id] ?? id;
-      if (!roomIds.contains(mapped)) roomIds.add(mapped);
-    }
-  }
-  await store.tags.replaceAll(tags, assignments);
 }
 
 Future<void> _unionWords(LiveStore store, BlockKind kind, List<String> incoming) async {

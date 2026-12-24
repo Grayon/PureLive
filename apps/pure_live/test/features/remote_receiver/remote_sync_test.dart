@@ -16,6 +16,7 @@ import 'package:pure_live/features/remote_receiver/remote_sync_service.dart';
 import 'package:pure_live/routes/app_navigator.dart';
 import 'package:pure_live/routes/route_args.dart';
 import 'package:pure_live/routes/route_path.dart';
+import 'package:pure_live/shared/backup/backup_data.dart';
 import 'package:pure_live/shared/backup/sync_parts.dart';
 import 'package:pure_live/shared/qr_scan.dart';
 
@@ -220,7 +221,7 @@ void _partTests() {
       expect(await _follows(target.store), ['1'], reason: 'the pairing code still guards a partial send');
 
       expect(await source.send('127.0.0.1', target.port, code, parts: {SyncPart.follows}), isTrue);
-      expect(await _follows(target.store), ['2']);
+      expect(await _follows(target.store), ['1', '2'], reason: 'LAN sync merges follows by default');
       expect(await target.store.blockLists.list(BlockKind.keyword), ['spoiler']);
       expect(target.store.settings.get(Settings.showSplashPage), isTrue);
     }),
@@ -239,7 +240,7 @@ void _partTests() {
       final whole = RemoteSyncProtocol.settingsPacket(settings: settings);
       expect(whole.keys, ['type', 'version', 'settings'], reason: "3.x's packet, unchanged");
       expect(await _post(target.port, target.pairingCode, whole), HttpStatus.ok);
-      expect(await _follows(target.store), ['2']);
+      expect(await _follows(target.store), ['1', '2']);
       expect(target.store.settings.get(Settings.showSplashPage), isFalse);
 
       // Upstream pure_live 9483ccf03 lists the top-level sections it kept.
@@ -249,8 +250,8 @@ void _partTests() {
         'sections': const ['favorite'],
       };
       expect(await _post(target.port, target.pairingCode, upstream), HttpStatus.ok);
-      expect(await _follows(target.store), ['2']);
-      expect(await target.store.blockLists.list(BlockKind.keyword), ['noise']);
+      expect(await _follows(target.store), ['1', '2']);
+      expect(await target.store.blockLists.list(BlockKind.keyword), ['spoiler', 'noise']);
       expect(target.store.settings.get(Settings.showSplashPage), isTrue, reason: '"app" was not listed');
     }),
   );
@@ -317,11 +318,16 @@ void _partTests() {
       expect(syncPartsIn(offered!), contains(SyncPart.follows));
       expect(await _follows(target.store), ['1'], reason: 'refused: nothing changes');
 
-      target.chooseImport = (_, _) async => {SyncPart.keywords};
+      target.chooseImport = (_, _) async => (parts: {SyncPart.keywords}, mode: RestoreMode.merge);
       expect(await source.send('127.0.0.1', target.port, target.pairingCode), isTrue);
-      expect(await target.store.blockLists.list(BlockKind.keyword), ['noise']);
+      expect(await target.store.blockLists.list(BlockKind.keyword), ['spoiler', 'noise']);
       expect(await _follows(target.store), ['1']);
       expect(target.store.settings.get(Settings.showSplashPage), isTrue);
+
+      target.chooseImport = (_, _) async => (parts: {SyncPart.follows}, mode: RestoreMode.replace);
+      expect(await source.send('127.0.0.1', target.port, target.pairingCode), isTrue);
+      expect(await _follows(target.store), ['2'], reason: 'explicit replace overwrites follows');
+      expect(await target.store.blockLists.list(BlockKind.keyword), ['spoiler', 'noise']);
     }),
   );
 
@@ -355,15 +361,36 @@ void _partTests() {
     }),
   );
 
-  test('a received backup applies only the ticked parts', () async {
+  test('a received backup merges by default, replaces when asked, and guards stale fingerprints', () async {
     final target = await _service();
     final source = await _service();
     await _fill(target.store, room: '1', word: 'spoiler', splash: true);
     await _fill(source.store, room: '2', word: 'noise', splash: false);
     final settings = await BackupService(source.store).exportAll();
+
+    // Default merge preserves local room '1' and adds '2'.
     expect(await target.apply(settings, parts: {SyncPart.settings, SyncPart.follows}), isTrue);
-    expect(await _follows(target.store), ['2']);
+    expect(await _follows(target.store), ['1', '2']);
     expect(target.store.settings.get(Settings.showSplashPage), isFalse);
+    expect(await target.store.blockLists.list(BlockKind.keyword), ['spoiler']);
+
+    // Stale fingerprint aborts without applying changes.
+    final stale = await computeRestoreFingerprint(target.store);
+    await target.store.follows.add(_room('3'));
+    expect(
+      await target.apply(settings, parts: {SyncPart.follows}, mode: RestoreMode.replace, expectedFingerprint: stale),
+      isFalse,
+    );
+    expect(target.lastErrorKey, 'backup_restore_stale');
+    expect(await _follows(target.store), ['1', '2', '3']);
+
+    // Explicit replace with fresh fingerprint replaces follows only.
+    final fresh = await computeRestoreFingerprint(target.store);
+    expect(
+      await target.apply(settings, parts: {SyncPart.follows}, mode: RestoreMode.replace, expectedFingerprint: fresh),
+      isTrue,
+    );
+    expect(await _follows(target.store), ['2']);
     expect(await target.store.blockLists.list(BlockKind.keyword), ['spoiler']);
   });
 }
@@ -388,6 +415,8 @@ final class _FakeSync extends RemoteSyncService {
   /// The parts of the last send and apply; null for a whole one.
   Set<SyncPart>? sentParts;
   Set<SyncPart>? appliedParts;
+  RestoreMode? appliedMode;
+  String? appliedFingerprint;
 
   @override
   Future<bool> takesParts(String ip, int port) async => partial;
@@ -406,9 +435,16 @@ final class _FakeSync extends RemoteSyncService {
   }
 
   @override
-  Future<bool> apply(Map<String, Object?> settings, {Set<SyncPart>? parts}) async {
+  Future<bool> apply(
+    Map<String, Object?> settings, {
+    Set<SyncPart>? parts,
+    RestoreMode mode = RestoreMode.merge,
+    String? expectedFingerprint,
+  }) async {
     applied = settings;
     appliedParts = parts;
+    appliedMode = mode;
+    appliedFingerprint = expectedFingerprint;
     return true;
   }
 }
@@ -635,7 +671,7 @@ void _pageTests() {
     await tester.tap(find.byKey(const ValueKey('remote-sync-send')).first);
     await _until(tester, () => find.byKey(const ValueKey('remote-sync-part-all')).evaluate().isNotEmpty);
     await _frames(tester);
-    expect(find.text('勾选要发送到“PureLive Windows”的内容。对方确认后，勾选的内容会替换它原有的，没勾的保持不变。'), findsOneWidget);
+    expect(find.text('勾选要发送到“PureLive Windows”的内容。对方确认时可选择合并或覆盖，未勾选的内容保持不变。'), findsOneWidget);
     expect(find.byKey(const ValueKey('remote-sync-parts-note')), findsNothing);
     expect(find.text('关注的直播间（2）'), findsOneWidget);
     expect(find.text('屏蔽词（1）'), findsOneWidget);
@@ -849,12 +885,15 @@ void _pageTests() {
     expect(service.fetched, [('192.168.1.101', 39888, '123456')]);
     expect(service.applied, isNull, reason: 'nothing changes before the preview is accepted');
     expect(find.byKey(const ValueKey('remote-sync-preview')), findsOneWidget);
+    expect(find.byKey(const ValueKey('backup-restore-mode')), findsOneWidget);
+    expect(find.text('合并（默认）'), findsOneWidget);
+    expect(find.text('覆盖'), findsOneWidget);
     expect(find.text('来自 PureLive Windows'), findsOneWidget);
     expect(find.text('192.168.1.101:39888 · v4'), findsNWidgets(2));
     expect(find.text('接收后会这样变化：'), findsOneWidget);
-    expect(find.text('关注的直播间：0 → 1（新增 1，移除 0）'), findsOneWidget);
+    expect(find.text('关注的直播间：0 → 1（新增 1）'), findsOneWidget);
     expect(find.text('账号：对方没有开“同步账号 Cookie”，本机账号不变'), findsOneWidget);
-    expect(find.textContaining('接收会替换勾选的内容，没勾的保持不变'), findsOneWidget);
+    expect(find.textContaining('默认采用合并方式'), findsOneWidget);
     // One part: its box, no "全选" (J05.1).
     expect(find.byKey(const ValueKey('remote-sync-part-all')), findsNothing);
     expect(find.byKey(const ValueKey('remote-sync-part-follows')), findsOneWidget);
@@ -862,7 +901,56 @@ void _pageTests() {
     await _frames(tester);
     expect(service.applied, isNotNull);
     expect(service.appliedParts, {SyncPart.follows});
+    expect(service.appliedMode, RestoreMode.merge);
+    expect(service.appliedFingerprint, isNotNull);
     expect(_toasts, ['配置接收成功']);
+  });
+
+  testWidgets('receive: switching to 覆盖 shows removals and requires red double confirmation', (tester) async {
+    final service = await _pumpPage(tester, devices: [_windows]);
+    await tester.runAsync(() => service.store.follows.add(_room('1')));
+    service.remote = {
+      'backupVersion': 4,
+      'favorite': {
+        'favoriteRooms': [_room('9').toJson()],
+      },
+    };
+    await tester.tap(find.byKey(const ValueKey('remote-sync-receive')).first);
+    await _frames(tester);
+    await tester.enterText(find.byKey(const ValueKey('remote-sync-code-field')), '123456');
+    await tester.tap(find.byKey(const ValueKey('remote-sync-code-ok')));
+    await _until(tester, () => find.byKey(const ValueKey('remote-sync-preview')).evaluate().isNotEmpty);
+    await _frames(tester);
+
+    expect(find.text('关注的直播间：1 → 2（新增 1）'), findsOneWidget);
+    await tester.tap(find.text('覆盖'));
+    await _frames(tester);
+    expect(find.text('关注的直播间：1 → 1（新增 1，移除 1）'), findsOneWidget);
+    expect(find.byKey(const ValueKey('backup-restore-mode-warning')), findsOneWidget);
+    expect(find.textContaining('接收会替换勾选的内容，没勾的保持不变'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('remote-sync-receive-confirm')));
+    await _frames(tester);
+    expect(find.text('覆盖恢复？'), findsOneWidget);
+    expect(find.byKey(const ValueKey('backup-replace-confirm')), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await _frames(tester);
+    expect(service.applied, isNull, reason: 'canceling red confirmation aborts replace');
+
+    await tester.tap(find.byKey(const ValueKey('remote-sync-receive')).first);
+    await _frames(tester);
+    await tester.enterText(find.byKey(const ValueKey('remote-sync-code-field')), '123456');
+    await tester.tap(find.byKey(const ValueKey('remote-sync-code-ok')));
+    await _until(tester, () => find.byKey(const ValueKey('remote-sync-preview')).evaluate().isNotEmpty);
+    await _frames(tester);
+    await tester.tap(find.text('覆盖'));
+    await _frames(tester);
+    await tester.tap(find.byKey(const ValueKey('remote-sync-receive-confirm')));
+    await _frames(tester);
+    await tester.tap(find.byKey(const ValueKey('backup-replace-confirm')));
+    await _frames(tester);
+    expect(service.appliedMode, RestoreMode.replace);
+    expect(service.appliedParts, {SyncPart.follows});
   });
 
   testWidgets('receive: every part the other device sent has a box; only the ticked ones apply (J05.1)', (
@@ -909,8 +997,9 @@ void _pageTests() {
     var answer = service.chooseImport!('192.168.1.101', settings);
     await _until(tester, () => find.byKey(const ValueKey('remote-sync-incoming')).evaluate().isNotEmpty);
     await _frames(tester);
-    expect(find.text('设备 192.168.1.101（PureLive Windows）请求用它的设置覆盖本机设置，是否允许？'), findsOneWidget);
-    expect(find.text('关注的直播间：0 → 1（新增 1，移除 0）'), findsOneWidget);
+    expect(find.text('设备 192.168.1.101（PureLive Windows）请求向本机同步设置，是否允许？'), findsOneWidget);
+    expect(find.text('关注的直播间：0 → 1（新增 1）'), findsOneWidget);
+    expect(find.byKey(const ValueKey('backup-restore-mode')), findsOneWidget);
     expect(find.byKey(const ValueKey('remote-sync-part-settings')), findsOneWidget);
     expect(find.byKey(const ValueKey('remote-sync-part-keywords')), findsOneWidget);
     await tester.tapAt(const Offset(5, 5));
@@ -931,7 +1020,20 @@ void _pageTests() {
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('remote-sync-allow')));
     await _frames(tester);
-    expect(await answer, {SyncPart.follows, SyncPart.keywords});
+    expect(await answer, (parts: {SyncPart.follows, SyncPart.keywords}, mode: RestoreMode.merge));
+
+    // Choosing 覆盖 on incoming push requires the red double confirmation.
+    answer = service.chooseImport!('192.168.1.101', settings);
+    await _until(tester, () => find.byKey(const ValueKey('remote-sync-incoming')).evaluate().isNotEmpty);
+    await _frames(tester);
+    await tester.tap(find.text('覆盖'));
+    await _frames(tester);
+    await tester.tap(find.byKey(const ValueKey('remote-sync-allow')));
+    await _frames(tester);
+    expect(find.byKey(const ValueKey('backup-replace-confirm')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('backup-replace-confirm')));
+    await _frames(tester);
+    expect(await answer, (parts: {SyncPart.settings, SyncPart.follows, SyncPart.keywords}, mode: RestoreMode.replace));
   });
 
   testWidgets('another device asks: its name, "拒绝" / "允许", no closing outside (c8)', (tester) async {

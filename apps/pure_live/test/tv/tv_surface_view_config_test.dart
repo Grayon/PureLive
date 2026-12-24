@@ -31,22 +31,16 @@ void main() {
       await store.close();
     });
 
-    test('upgrade defaults keep the existing texture path', () {
-      expect(store.settings.get(Settings.tvNativeSurfaceView), isFalse);
-      expect(tvEngineConfig(store.settings, television: true).useAndroidSurfaceView, isFalse);
+    test('defaults enable native SurfaceView on Android TV and keep texture path on non-TV', () {
+      expect(store.settings.get(Settings.tvNativeSurfaceView), isTrue);
+      final tvConfig = tvEngineConfig(store.settings, television: true);
+      expect(tvConfig.useAndroidSurfaceView, isTrue);
+      expect(tvConfig.videoOutput, 'mediacodec_embed');
+      expect(tvConfig.preferredHardwareDecoder, 'mediacodec');
       expect(tvEngineConfig(store.settings).useAndroidSurfaceView, isFalse);
     });
 
-    test('enables native SurfaceView only after explicit Android TV opt-in', () async {
-      await store.settings.set(Settings.tvNativeSurfaceView, true);
-      final config = tvEngineConfig(store.settings, television: true);
-      expect(config.useAndroidSurfaceView, isTrue);
-      expect(config.videoOutput, 'mediacodec_embed');
-      expect(config.preferredHardwareDecoder, 'mediacodec');
-    });
-
-    test('disables native SurfaceView on non-TV devices or when disallowed', () async {
-      await store.settings.set(Settings.tvNativeSurfaceView, true);
+    test('disables native SurfaceView on non-TV devices or when disallowed', () {
       expect(tvEngineConfig(store.settings).useAndroidSurfaceView, isFalse);
       expect(
         tvEngineConfig(store.settings, allowNativeSurfaceView: false, television: true).useAndroidSurfaceView,

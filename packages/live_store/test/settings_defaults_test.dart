@@ -89,7 +89,7 @@ const Map<String, Object> v3Defaults = {
   'preferResolutionCellular': '原画',
   'enableCodec': true,
   'playerCompatMode': false,
-  'tvNativeSurfaceView': false,
+  'tvNativeSurfaceView': true,
   'customPlayerOutput': false,
   'standaloneMpvWindow': false,
   'externalPlayerExecutablePath': '',

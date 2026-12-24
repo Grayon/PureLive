@@ -320,6 +320,110 @@ class _WebDavPageState extends ConsumerState<WebDavPage> {
         );
       });
 
+  /// Returns the newest PureLive backup file in [entries], or null when none
+  /// exists in the open directory.
+  static WebDavEntry? _latestBackupEntry(List<WebDavEntry> entries) {
+    final candidates = [
+      for (final entry in entries)
+        if (!entry.isDir && _isBackupFileName(entry.name)) entry,
+    ];
+    if (candidates.isEmpty) return null;
+    candidates.sort((a, b) {
+      final at = a.modified;
+      final bt = b.modified;
+      if (at != null && bt != null) {
+        final cmp = bt.compareTo(at);
+        if (cmp != 0) return cmp;
+      } else if (at != null || bt != null) {
+        return at == null ? 1 : -1;
+      }
+      return b.name.toLowerCase().compareTo(a.name.toLowerCase());
+    });
+    return candidates.first;
+  }
+
+  static bool _isBackupFileName(String name) {
+    final lower = name.toLowerCase();
+    return lower.startsWith('purelive') &&
+        (lower.endsWith('.json.gz') || lower.endsWith('.json') || lower.endsWith('.txt'));
+  }
+
+  static bool _needsUploadAfterMerge(RestorePreview preview) =>
+      preview.parts.any((part) => part.union && (part.removed > 0 || (part.mergeUpdates && part.updated > 0))) ||
+      preview.preservesLiveAlertsOnMerge;
+
+  /// One-click incremental sync against the current WebDAV folder: finds the
+  /// latest backup, previews and merges it (union, defaulting to
+  /// [RestoreMode.merge]), and if local data held entries absent from remote,
+  /// uploads the merged union snapshot as a new timestamped file.
+  Future<void> _incrementalSync() async {
+    if (!_idle) return;
+    final entries = _entries;
+    if (entries == null) return;
+    final latest = _latestBackupEntry(entries);
+    if (latest == null) {
+      AppNavigator.toast(i18n('webdav_incremental_sync_no_backup'));
+      await _uploadChoices(BackupScope.all);
+      return;
+    }
+    await _fileAction('webdav_syncing', (client) async {
+      final dir = _dir;
+      final scope = latest.name.toLowerCase().startsWith('purelive_favorites') ? BackupScope.follows : BackupScope.all;
+      final outcome = await restoreWithPreviewResult(
+        context,
+        service: ref.read(backupServiceProvider),
+        store: _store,
+        fileName: latest.name,
+        scope: scope,
+        readFailedKey: 'webdav_download_failed',
+        showSuccessToast: false,
+        read: () async => await BackupService.decodeAsync(await client.read(latest.path)),
+      );
+      if (!outcome.restored || !mounted) return;
+      final preview = outcome.preview;
+      if (outcome.mode != RestoreMode.merge || preview == null) {
+        AppNavigator.toast(
+          i18n(preview?.scope == BackupScope.follows ? 'recover_favorite_backup_success' : 'recover_backup_success'),
+        );
+        return;
+      }
+      if (!_needsUploadAfterMerge(preview)) {
+        AppNavigator.toast(i18n('webdav_incremental_sync_up_to_date'));
+        return;
+      }
+      final taken = {for (final entry in _entries ?? const <WebDavEntry>[]) entry.name};
+      final uploadScope = preview.scope;
+      final uploadContents = preview.contents;
+      final name = _freeName(
+        backupFileName(uploadScope, ref.read(webDavClockProvider)(), contents: uploadContents),
+        taken,
+      );
+      try {
+        final merged = await exportBackup(
+          ref.read(backupServiceProvider),
+          _store,
+          uploadScope,
+          contents: uploadContents,
+        );
+        await client.write([...dir, name], await BackupService.encode(merged));
+      } on Object catch (error, stack) {
+        log('Uploading merged WebDAV backup failed', name: 'WebDav', error: error, stackTrace: stack);
+        if (mounted) {
+          _failed(
+            i18n(
+              'webdav_failed_with',
+              args: {'action': i18n('webdav_upload_failed'), 'reason': webDavFailureText(error)},
+            ),
+            () => unawaited(_upload(uploadScope, contents: uploadContents)),
+          );
+        }
+        return;
+      }
+      AppNavigator.toast(i18n('webdav_incremental_sync_uploaded', args: {'name': name}));
+      if (mounted && identical(client, _client) && dir == _dir) await _load();
+    });
+  }
+
   Future<void> _delete(WebDavEntry entry) async {
     if (!_idle) return;
     final confirmed = await _confirmDelete(i18n('webdav_confirm_delete_item', args: {'name': entry.name}));
@@ -413,6 +517,7 @@ class _WebDavPageState extends ConsumerState<WebDavPage> {
     final current = _current;
     final canUpload = _client != null && _entries != null && _idle;
     final uploading = _busy == 'webdav_uploading';
+    final syncing = _busy == 'webdav_syncing';
     return Scaffold(
       appBar: settingsPageAppBar(
         context,
@@ -472,9 +577,9 @@ class _WebDavPageState extends ConsumerState<WebDavPage> {
           return Column(
             children: [
               if (_client != null && _error == null)
-                _actionHeader(context, side, canUpload: canUpload, uploading: uploading),
+                _actionHeader(context, side, canUpload: canUpload, uploading: uploading, syncing: syncing),
               if (_client != null) _breadcrumbs(context, side),
-              if (_busy case final label? when label != 'webdav_uploading')
+              if (_busy case final label? when label != 'webdav_uploading' && label != 'webdav_syncing')
                 Padding(
                   padding: EdgeInsets.fromLTRB(16 + side, 4, 16 + side, 8),
                   child: Column(
@@ -493,7 +598,13 @@ class _WebDavPageState extends ConsumerState<WebDavPage> {
     );
   }
 
-  Widget _actionHeader(BuildContext context, double side, {required bool canUpload, required bool uploading}) {
+  Widget _actionHeader(
+    BuildContext context,
+    double side, {
+    required bool canUpload,
+    required bool uploading,
+    required bool syncing,
+  }) {
     final colors = Theme.of(context).colorScheme;
     final autoEnabled = _store.settings.get(Settings.webdavAutoBackupEnabled);
     final autoHours = _store.settings.get(Settings.webdavAutoBackupHours);
@@ -529,6 +640,18 @@ class _WebDavPageState extends ConsumerState<WebDavPage> {
                           ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
                           : const Icon(AppIcons.webDavUpload, size: AppIconSizes.md),
                       label: Text(i18n(uploading ? 'webdav_uploading' : 'webdav_upload_current')),
+                    ),
+                    OutlinedButton.icon(
+                      key: const ValueKey('webdav-incremental-sync'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                        shape: const RoundedRectangleBorder(borderRadius: AppRadii.button),
+                      ),
+                      onPressed: canUpload ? () => unawaited(_incrementalSync()) : null,
+                      icon: syncing
+                          ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(AppIcons.syncAll, size: AppIconSizes.md),
+                      label: Text(i18n(syncing ? 'webdav_syncing' : 'webdav_incremental_sync')),
                     ),
                     OutlinedButton.icon(
                       key: const ValueKey('webdav-auto-backup-btn'),

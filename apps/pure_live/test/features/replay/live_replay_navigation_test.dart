@@ -16,13 +16,15 @@ import 'package:pure_live/app/services.dart';
 import 'package:pure_live/app/vod.dart';
 import 'package:pure_live/features/live_play/danmaku/chat_list.dart';
 import 'package:pure_live/features/live_play/live_play_page.dart';
-import 'package:pure_live/features/live_play/player/player_controls.dart';
 import 'package:pure_live/features/live_play/player/player_view.dart';
 import 'package:pure_live/routes/app_navigator.dart';
 import 'package:pure_live/routes/route_args.dart';
 import 'package:pure_live/routes/route_path.dart';
 import 'package:pure_live/shared/rooms/archive/archive_player_page.dart';
 import 'package:pure_live/shared/rooms/archive/archive_recording.dart';
+import 'package:pure_live/tv/room/tv_live_play_page.dart';
+import 'package:pure_live/tv/widgets/tv_button.dart';
+import 'package:pure_live/tv/widgets/tv_dialogs.dart';
 
 import '../../qa_capture.dart';
 import '../../support.dart';
@@ -164,7 +166,8 @@ void main() {
     final engine = await page(tester, remote: true, webOrigin: true);
     tester.view.physicalSize = const Size(960, 540);
     await settle(tester);
-    final controller = tester.widget<RoomPlayer>(find.byType(RoomPlayer)).controller;
+    expect(find.byType(TvLivePlayPage), findsOneWidget);
+    final controller = tester.state<TvLivePlayPageState>(find.byType(TvLivePlayPage)).controller!;
     final archive = controller.archive!;
     await archive.seek(const Duration(seconds: 60));
     await settle(tester);
@@ -173,7 +176,7 @@ void main() {
     await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
     await tester.pump();
     expect(find.byKey(const ValueKey('room-replay-seek-preview')), findsOneWidget);
-    expect(find.byKey(const ValueKey('vod-seek')).hitTestable(), findsOneWidget);
+    expect(find.byKey(const ValueKey('tv-replay-seek-overlay')), findsOneWidget);
     expect(engine.seeks.length, count, reason: 'A held remote previews without decoding on every repeat');
     await captureQaFrame(tester, 'issue338-held-preview');
     for (var i = 0; i < 7; i++) {
@@ -200,7 +203,7 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowLeft);
     await settle(tester);
     expect(engine.seeks.length, committed, reason: 'Back cancels preview without a delayed or release seek');
-    expect(tester.getRect(find.byType(RoomPlayer)).size, const Size(960, 540));
+    expect(tester.getRect(find.byType(LiveVideoView)).size, const Size(960, 540));
     expect(controller.isArchive, isTrue);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -215,24 +218,25 @@ void main() {
     final engine = await page(tester, remote: true, webOrigin: true);
     tester.view.physicalSize = const Size(960, 540);
     await settle(tester);
-    final controller = tester.widget<RoomPlayer>(find.byType(RoomPlayer)).controller;
+    final controller = tester.state<TvLivePlayPageState>(find.byType(TvLivePlayPage)).controller!;
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await settle(tester);
     expect(controller.session.state.status, PlaybackStatus.paused);
-    final focused = FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<VideoIconButton>();
-    expect(focused?.key, const ValueKey('live-play-pause'));
+    expect(find.byKey(const ValueKey('tv-replay-controls')), findsOneWidget);
+    final focused = FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TvButton>();
+    expect(focused?.key, const ValueKey('tv-replay-play'));
     await captureQaFrame(tester, 'issue338-bottom-control-focus');
     final count = engine.seeks.length;
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await settle(tester);
     expect(engine.seeks.length, count);
-    final next = FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<VideoIconButton>();
-    expect(next?.key, isNot(const ValueKey('live-play-pause')));
+    final next = FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TvButton>();
+    expect(next?.key, isNot(const ValueKey('tv-replay-play')));
     expect(next, isNotNull);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(tester);
-    expect(FocusManager.instance.primaryFocus?.debugLabel, 'room playback keys');
-    expect(tester.getRect(find.byType(RoomPlayer)).size, const Size(960, 540));
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv room keys');
+    expect(tester.getRect(find.byType(LiveVideoView)).size, const Size(960, 540));
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await settle(tester);
     await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
@@ -241,45 +245,47 @@ void main() {
       (_) {},
     );
     await settle(tester);
-    expect(FocusManager.instance.primaryFocus?.debugLabel, 'room playback keys');
-    expect(tester.getRect(find.byType(RoomPlayer)).size, const Size(960, 540));
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv room keys');
+    expect(tester.getRect(find.byType(LiveVideoView)).size, const Size(960, 540));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await settle(tester);
     await tester.pump(const Duration(seconds: 4));
   });
 
-  testWidgets('issue338 remote controls reach quality and fullscreen', (tester) async {
+  testWidgets('issue338 remote controls reach quality and rate on TV', (tester) async {
     final engine = await page(tester, remote: true, webOrigin: true);
     tester.view.physicalSize = const Size(960, 540);
     await settle(tester);
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await settle(tester);
     final seeks = engine.seeks.length;
-    for (var i = 0; i < 16 && !_focusWithin('live-play-quality'); i++) {
+    for (var i = 0; i < 16 && !_focusWithin('tv-replay-quality'); i++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pump();
     }
     expect(
-      _focusWithin('live-play-quality'),
+      _focusWithin('tv-replay-quality'),
       isTrue,
       reason: 'Remote must reach the real rendition picker; focus=${FocusManager.instance.primaryFocus?.debugLabel}',
     );
     expect(engine.seeks.length, seeks);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await settle(tester);
-    expect(find.byKey(const ValueKey('live-play-quality-item-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tv-choice-0')), findsOneWidget);
     await captureQaFrame(tester, 'issue338-remote-quality-menu');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(tester);
-    for (var i = 0; i < 12 && !_focusWithin('live-play-fullscreen'); i++) {
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    for (var i = 0; i < 8 && !_focusWithin('tv-replay-rate'); i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
       await tester.pump();
     }
-    expect(_focusWithin('live-play-fullscreen'), isTrue);
+    expect(_focusWithin('tv-replay-rate'), isTrue);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await settle(tester);
-    expect(tester.getRect(find.byType(RoomPlayer)).size, isNot(const Size(960, 540)));
+    expect(find.byKey(const ValueKey('tv-choice-0')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
     expect(engine.seeks.length, seeks);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -292,11 +298,11 @@ void main() {
       await page(tester, remote: true, webOrigin: true);
       tester.view.physicalSize = const Size(960, 540);
       await settle(tester);
-      final controller = tester.widget<RoomPlayer>(find.byType(RoomPlayer)).controller;
+      final controller = tester.state<TvLivePlayPageState>(find.byType(TvLivePlayPage)).controller!;
       final session = controller.session;
-      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await settle(tester);
-      expect(find.byKey(const ValueKey('archive-catalog-panel')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tv-replay-episodes-panel')), findsOneWidget);
       if (back == 'native') await captureQaFrame(tester, 'issue338-episodes-before-native-back');
       if (back == 'native') {
         await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
@@ -312,10 +318,10 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       }
       await settle(tester);
-      expect(find.byKey(const ValueKey('archive-catalog-panel')), findsNothing);
+      expect(find.byKey(const ValueKey('tv-replay-episodes-panel')), findsNothing);
       expect(controller.isArchive, isTrue);
       expect(controller.session, same(session));
-      expect(tester.getRect(find.byType(RoomPlayer)).size, const Size(960, 540));
+      expect(tester.getRect(find.byType(LiveVideoView)).size, const Size(960, 540));
       expect(find.text('Generated webpage'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -578,7 +584,8 @@ void main() {
     );
     await settle(tester);
 
-    final controller = tester.widget<RoomPlayer>(find.byType(RoomPlayer)).controller;
+    expect(find.byType(TvLivePlayPage), findsOneWidget);
+    final controller = tester.state<TvLivePlayPageState>(find.byType(TvLivePlayPage)).controller!;
     expect(controller.isArchive, isTrue);
     final archive = controller.archive!;
     expect(archive.duration, douyuPrimary.duration);
@@ -595,6 +602,7 @@ void main() {
     await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
     await tester.pump();
     expect(find.byKey(const ValueKey('room-replay-seek-preview')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tv-replay-seek-overlay')), findsOneWidget);
     for (var i = 0; i < 4; i++) {
       await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
       await tester.pump();
@@ -606,26 +614,31 @@ void main() {
     expect(engine.seeks.last, greaterThan(const Duration(seconds: 100)));
 
     // Opening episodes panel on a single-part Douyu recording focuses a tile and Back closes panel first.
-    await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await settle(tester);
-    expect(find.byKey(const ValueKey('archive-catalog-panel')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tv-replay-episodes-panel')), findsOneWidget);
     expect(
-      FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<ArchiveRecordingTile>(),
-      isNotNull,
+      FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TvOptionRow>()?.key,
+      ValueKey('tv-replay-recording-${douyuPrimary.id}'),
     );
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(tester);
-    expect(find.byKey(const ValueKey('archive-catalog-panel')), findsNothing);
-    expect(tester.getRect(find.byType(RoomPlayer)).size, const Size(960, 540));
+    expect(find.byKey(const ValueKey('tv-replay-episodes-panel')), findsNothing);
+    expect(tester.getRect(find.byType(LiveVideoView)).size, const Size(960, 540));
 
-    // Opening rate panel on TV gives D-pad autofocus to the active speed preset.
-    await tester.tap(find.byKey(const ValueKey('archive-rate')));
+    // Opening rate dialog on TV gives D-pad autofocus to the active speed preset.
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await settle(tester);
-    expect(find.byKey(const ValueKey('archive-rate-editor')), findsOneWidget);
-    expect(_focusWithin('archive-rate-2.0'), isTrue);
+    expect(find.byKey(const ValueKey('tv-replay-controls')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('tv-replay-rate')));
+    await settle(tester);
+    expect(find.byType(TvDialog), findsOneWidget);
+    final focusedRate = FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TvOptionRow>();
+    expect(focusedRate?.current, isTrue);
+    expect(focusedRate?.label, '2.0×');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(tester);
-    expect(find.byKey(const ValueKey('archive-rate-editor')), findsNothing);
+    expect(find.byType(TvDialog), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await settle(tester);

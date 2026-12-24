@@ -47,6 +47,85 @@ String restorePartText(RestorePart part, RestoreMode mode) {
   );
 }
 
+/// Segmented selector between [RestoreMode.merge] and [RestoreMode.replace],
+/// reused by local/WebDAV restore previews and LAN device sync previews.
+class RestoreModeSelector extends StatelessWidget {
+  /// Creates the mode selector.
+  const new({required this.mode, required this.onChanged, super.key});
+
+  /// Currently selected restore mode.
+  final RestoreMode mode;
+
+  /// Called when the user selects another mode.
+  final ValueChanged<RestoreMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final styles = context.textStyles;
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(i18n('backup_restore_mode'), style: styles.t13SemiBold),
+        const SizedBox(height: 4),
+        SegmentedButton<RestoreMode>(
+          key: const ValueKey('backup-restore-mode'),
+          segments: [
+            for (final choice in RestoreMode.values) ButtonSegment(value: choice, label: Text(i18n(choice.labelKey))),
+          ],
+          selected: {mode},
+          showSelectedIcon: false,
+          onSelectionChanged: (selection) => onChanged(selection.single),
+        ),
+        const SizedBox(height: 4),
+        Text(i18n(mode.descriptionKey), key: const ValueKey('backup-restore-mode-desc'), style: styles.t12Muted),
+        if (mode == RestoreMode.replace)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              i18n('backup_restore_mode_replace_warning'),
+              key: const ValueKey('backup-restore-mode-warning'),
+              style: styles.t12.copyWith(color: colors.error),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Second destructive confirmation shown before a [RestoreMode.replace] apply
+/// clears existing data. Shared by local/WebDAV restores and LAN device sync.
+Future<bool> confirmReplaceRestore(
+  BuildContext context, {
+  required BackupScope scope,
+  ({int removed, bool pauses}) liveAlertImpact = (removed: 0, pauses: false),
+}) {
+  final lines = <String>[
+    if (scope == BackupScope.follows) ...[
+      i18n(RestoreMode.replace.descriptionKey),
+      i18n('webdav_favorites_unchanged_hint'),
+    ] else
+      i18n('backup_replace_confirm_message'),
+    if (liveAlertImpact.removed > 0)
+      i18n('backup_replace_live_alert_pruned', args: {'count': '${liveAlertImpact.removed}'}),
+    if (liveAlertImpact.pauses) i18n('backup_replace_live_alert_paused'),
+  ];
+  return showAppConfirmDialog(
+    context: context,
+    title: i18n('backup_replace_confirm_title'),
+    message: lines.join('\n'),
+    confirmLabel: i18n('backup_restore_mode_replace'),
+    cancelLabel: i18n('cancel'),
+    danger: true,
+    confirmKey: const ValueKey('backup-replace-confirm'),
+  );
+}
+
+/// Outcome of [restoreWithPreviewResult]: whether the restore ran and, when
+/// it did, the preview and mode chosen by the user.
+typedef RestorePreviewOutcome = ({bool restored, RestorePreview? preview, RestoreMode? mode});
+
 /// Shows what restoring [fileName] changes and asks to go on. The parts the
 /// file holds go in a ticked box each (as Obtainium's import sheet ticks its
 /// settings and apps), so a restore can leave a part out; [partsInFile] is
@@ -132,33 +211,7 @@ Future<({Set<SyncPart> parts, RestoreMode mode})?> confirmRestore(
                     child: Text(i18n('backup_preview_follows_file'), style: styles.t13Primary),
                   ),
                 const SizedBox(height: 12),
-                Text(i18n('backup_restore_mode'), style: styles.t13SemiBold),
-                const SizedBox(height: 4),
-                SegmentedButton<RestoreMode>(
-                  key: const ValueKey('backup-restore-mode'),
-                  segments: [
-                    for (final choice in RestoreMode.values)
-                      ButtonSegment(value: choice, label: Text(i18n(choice.labelKey))),
-                  ],
-                  selected: {mode},
-                  showSelectedIcon: false,
-                  onSelectionChanged: (selection) => setState(() => mode = selection.single),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  i18n(mode.descriptionKey),
-                  key: const ValueKey('backup-restore-mode-desc'),
-                  style: styles.t12Muted,
-                ),
-                if (mode == RestoreMode.replace)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      i18n('backup_restore_mode_replace_warning'),
-                      key: const ValueKey('backup-restore-mode-warning'),
-                      style: styles.t12.copyWith(color: colors.error),
-                    ),
-                  ),
+                RestoreModeSelector(mode: mode, onChanged: (next) => setState(() => mode = next)),
                 const SizedBox(height: 12),
                 Text(i18n('backup_preview_title'), style: styles.t13SemiBold),
                 const SizedBox(height: 4),
@@ -212,6 +265,31 @@ Future<({Set<SyncPart> parts, RestoreMode mode})?> confirmRestore(
                     icon: AppIcons.selected,
                     iconSize: 14,
                   ),
+                if (mode == RestoreMode.merge && preview.preservesLiveAlertsOnMerge)
+                  line(
+                    i18n('backup_preview_live_alert_preserved'),
+                    color: colors.onSurfaceVariant,
+                    icon: AppIcons.selected,
+                    iconSize: 14,
+                  ),
+                if (mode == RestoreMode.replace &&
+                    preview.liveAlertImpact.removed > 0 &&
+                    (follows || partsInFile.isEmpty || ticked.contains(SyncPart.follows)))
+                  line(
+                    i18n('backup_replace_live_alert_pruned', args: {'count': '${preview.liveAlertImpact.removed}'}),
+                    color: colors.error,
+                    icon: AppIcons.warning,
+                    iconSize: 14,
+                  ),
+                if (mode == RestoreMode.replace &&
+                    preview.liveAlertImpact.pauses &&
+                    (follows || partsInFile.isEmpty || ticked.contains(SyncPart.follows)))
+                  line(
+                    i18n('backup_replace_live_alert_paused'),
+                    color: colors.error,
+                    icon: AppIcons.warning,
+                    iconSize: 14,
+                  ),
                 if (preview.skipped > 0)
                   line(
                     i18n('backup_preview_skipped', args: {'count': '${preview.skipped}'}),
@@ -256,72 +334,98 @@ Future<bool> restoreWithPreview(
   required BackupScope scope,
   required Future<Map<String, Object?>> Function() read,
   required String readFailedKey,
+}) async => (await restoreWithPreviewResult(
+  context,
+  service: service,
+  store: store,
+  fileName: fileName,
+  scope: scope,
+  read: read,
+  readFailedKey: readFailedKey,
+)).restored;
+
+/// Same as [restoreWithPreview], also returning the preview and chosen mode
+/// so callers such as WebDAV incremental sync can tell whether local data
+/// needs to be uploaded back after merging.
+Future<RestorePreviewOutcome> restoreWithPreviewResult(
+  BuildContext context, {
+  required BackupService service,
+  required LiveStore store,
+  required String fileName,
+  required BackupScope scope,
+  required Future<Map<String, Object?>> Function() read,
+  required String readFailedKey,
+  bool showSuccessToast = true,
 }) async {
+  const empty = (restored: false, preview: null, mode: null);
   final Map<String, Object?> json;
   final RestorePreview preview;
   try {
     json = await read();
   } on FormatException {
     AppNavigator.toast(i18n('backup_not_backup'));
-    return false;
+    return empty;
   } on Object catch (error, stack) {
     log('Reading the backup failed', name: 'Backup', error: error, stackTrace: stack);
     AppNavigator.toast(i18n(readFailedKey));
-    return false;
+    return empty;
   }
   try {
     BackupService.checkVersion(json);
   } on FormatException {
     AppNavigator.toast(i18n('backup_newer_version', args: {'version': '${json['backupVersion']}'}));
-    return false;
+    return empty;
   }
   try {
     preview = await previewRestore(store, json, scope);
   } on FormatException {
     AppNavigator.toast(i18n(scope == BackupScope.follows ? 'backup_no_follows' : 'backup_not_backup'));
-    return false;
+    return empty;
   }
-  if (!context.mounted) return false;
+  if (!context.mounted) return empty;
   final parts = syncPartsIn(json)
       .where((part) => preview.scope != BackupScope.follows || part == SyncPart.follows || part == SyncPart.areas)
       .toList();
   final choice = await confirmRestore(context, fileName: fileName, preview: preview, partsInFile: parts);
-  if (choice == null || !context.mounted) return false;
+  if (choice == null || !context.mounted) return empty;
+  final selectedParts = parts.isEmpty ? null : choice.parts;
   if (choice.mode == RestoreMode.replace) {
+    final replaceFollows =
+        preview.scope == BackupScope.follows || selectedParts == null || selectedParts.contains(SyncPart.follows);
     // 覆盖 destroys what is there now: a second, red question before it.
-    final sure = await showAppConfirmDialog(
-      context: context,
-      title: i18n('backup_replace_confirm_title'),
-      message: preview.scope == BackupScope.follows
-          ? '${i18n(RestoreMode.replace.descriptionKey)}\n${i18n('webdav_favorites_unchanged_hint')}'
-          : i18n('backup_replace_confirm_message'),
-      confirmLabel: i18n('backup_restore_mode_replace'),
-      cancelLabel: i18n('cancel'),
-      danger: true,
-      confirmKey: const ValueKey('backup-replace-confirm'),
+    final sure = await confirmReplaceRestore(
+      context,
+      scope: preview.scope,
+      liveAlertImpact: replaceFollows ? preview.liveAlertImpact : (removed: 0, pauses: false),
     );
-    if (!sure || !context.mounted) return false;
+    if (!sure || !context.mounted) return empty;
   }
   final follows = preview.scope == BackupScope.follows;
   try {
     await restoreBackup(
       service,
       store,
-      onlySyncParts(json, choice.parts),
+      onlySyncParts(json, selectedParts),
       preview.scope,
-      parts: choice.parts,
+      parts: selectedParts,
       mode: choice.mode,
+      expectedFingerprint: preview.fingerprint,
     );
+  } on RestoreStaleException {
+    AppNavigator.toast(i18n('backup_restore_stale'));
+    return empty;
     // BackupService signals a restore already running with a StateError.
     // ignore: avoid_catching_errors
   } on StateError {
     AppNavigator.toast(i18n('backup_restore_busy'));
-    return false;
+    return empty;
   } on Object catch (error, stack) {
     log('Restoring the backup failed', name: 'Backup', error: error, stackTrace: stack);
     AppNavigator.toast(i18n(follows ? 'recover_favorite_backup_failed' : 'recover_backup_failed'));
-    return false;
+    return empty;
   }
-  AppNavigator.toast(i18n(follows ? 'recover_favorite_backup_success' : 'recover_backup_success'));
-  return true;
+  if (showSuccessToast) {
+    AppNavigator.toast(i18n(follows ? 'recover_favorite_backup_success' : 'recover_backup_success'));
+  }
+  return (restored: true, preview: preview, mode: choice.mode);
 }

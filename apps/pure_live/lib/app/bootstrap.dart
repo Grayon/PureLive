@@ -345,9 +345,9 @@ abstract final class AppBootstrap {
       xiaohongshuRoomApi: XiaohongshuRoomApi(native ?? client, loginCookies: cookies),
       tiktokGuest: WebViewXiaohongshuGuest.isAvailable ? WebViewTikTokGuest(http: client, proxy: proxy) : null,
       // Kick's API refuses HTTP/1.1 since 2026-10 (S02.4): HTTP/2 from Dart.
-      // Android and Windows share the same HTTP/2 implementation; it does
+      // Android, Windows and iOS share the same HTTP/2 implementation; it does
       // not depend on Android's native HTTP channel.
-      kickApi: native != null || Platform.isWindows ? Http2LiveHttp(proxy: proxy) : null,
+      kickApi: native != null || Platform.isWindows || Platform.isIOS ? Http2LiveHttp(proxy: proxy) : null,
       iptv: IptvSite(
         library: library,
         importer: importer,

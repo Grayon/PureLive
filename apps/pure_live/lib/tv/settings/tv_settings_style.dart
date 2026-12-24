@@ -27,6 +27,10 @@ class TvSettingsStyle extends StatelessWidget {
         elevatedButtonTheme: ElevatedButtonThemeData(style: _focusStyle(theme.elevatedButtonTheme.style)),
         textButtonTheme: TextButtonThemeData(style: _focusStyle(theme.textButtonTheme.style)),
         iconButtonTheme: IconButtonThemeData(style: _focusStyle(theme.iconButtonTheme.style)),
+        segmentedButtonTheme: SegmentedButtonThemeData(
+          style: _focusStyle(theme.segmentedButtonTheme.style),
+          selectedIcon: theme.segmentedButtonTheme.selectedIcon,
+        ),
       ),
       child: SettingsRowStyle(
         tv: true,

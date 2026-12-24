@@ -102,10 +102,10 @@ void main() {
   test('every platform of 3.x and IPTV is registered, adapters are kept', () async {
     final services = await testServices();
     addTearDown(services.close);
-    // Kick's API uses HTTP/2 on the two verified app platforms.
+    // Kick's API uses HTTP/2 on Android, Windows and iOS.
     expect(services.sites.ids, [
       for (final id in SiteIds.supported)
-        if (id != SiteIds.kick || Platform.isAndroid || Platform.isWindows) id,
+        if (id != SiteIds.kick || Platform.isAndroid || Platform.isWindows || Platform.isIOS) id,
     ]);
     expect(identical(services.sites.of('BiliBili '), services.sites.of(SiteIds.bilibili)), isTrue);
   });

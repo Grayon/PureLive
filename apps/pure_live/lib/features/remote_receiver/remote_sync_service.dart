@@ -10,6 +10,7 @@ import 'package:pure_live/i18n/i18n.dart';
 import 'package:pure_live/platform/platform_services.dart';
 import 'package:pure_live/platform/system_access.dart';
 import 'package:pure_live/routes/app_navigator.dart';
+import 'package:pure_live/shared/backup/backup_data.dart';
 import 'package:pure_live/shared/backup/sync_parts.dart';
 import 'package:pure_live/shared/net/lan_address.dart';
 import 'package:pure_live/shared/version/app_version.dart';
@@ -58,13 +59,20 @@ final class RemoteSyncDevice {
   String get address => '$ip:$port';
 }
 
-/// Asks the user whether [remoteAddress] may read (`export`) or replace
+/// Asks the user whether [remoteAddress] may read (`export`) or import
 /// (`import`) this device's settings.
 typedef RemoteSyncConfirm = Future<bool> Function(String action, String remoteAddress);
 
+/// The user's selection when applying incoming LAN sync data: which `parts`
+/// to apply and which `mode` (merge union by default, or replace) to use.
+typedef RemoteSyncImportChoice = ({Set<SyncPart> parts, RestoreMode mode});
+
 /// Asks the user which parts of the [settings] [remoteAddress] sends to
-/// apply here; null refuses them all.
-typedef RemoteSyncChooseImport = Future<Set<SyncPart>?> Function(String remoteAddress, Map<String, Object?> settings);
+/// apply here and in which [RestoreMode]; null refuses them all.
+typedef RemoteSyncChooseImport = Future<RemoteSyncImportChoice?> Function(
+  String remoteAddress,
+  Map<String, Object?> settings,
+);
 
 /// The device-sync server and client (3.x `RemoteSyncService`), alive while
 /// the page is open.
@@ -83,21 +91,30 @@ typedef RemoteSyncChooseImport = Future<Set<SyncPart>?> Function(String remoteAd
 ///   record, so 3.x and v4 devices find each other); Android holds the Wi-Fi
 ///   multicast lock meanwhile.
 class RemoteSyncService extends ChangeNotifier {
-  /// Creates the service over [store]; [mdns] and [_bindDiscoverySocket]
-  /// replace native discovery transports in tests.
+  /// Creates the service over [store]; [backup] shares the global restore lock
+  /// with local/WebDAV restores when provided, and [mdns] /
+  /// [_bindDiscoverySocket] replace native discovery transports in tests.
   new(
     this.store, {
+    BackupService? backup,
     List<String>? Function()? localIps,
     this.requestTimeout = const Duration(minutes: 2),
     MdnsPeers? mdns,
     MulticastLock? multicastLock,
     this._bindDiscoverySocket,
-  }) : _listIps = localIps,
+  }) : _backup = backup ?? BackupService(store),
+       _listIps = localIps,
        _mdns = mdns ?? BonsoirPeers(),
        _multicast = multicastLock ?? MulticastLock();
 
   /// Settings and backups.
   final LiveStore store;
+
+  final BackupService _backup;
+
+  /// Translation key of the last failed client apply error (for example
+  /// `backup_restore_stale` or `backup_restore_busy`), or null.
+  String? lastErrorKey;
 
   /// How long a send or receive waits (the other device asks its user first).
   final Duration requestTimeout;
@@ -343,9 +360,12 @@ class RemoteSyncService extends ChangeNotifier {
     var allowed = false;
     // The parts the user keeps; null applies everything the packet has.
     Set<SyncPart>? parts;
+    var mode = RestoreMode.merge;
     try {
       if (settings != null && choose != null) {
-        parts = _disposed ? null : await choose(remote, settings);
+        final choice = _disposed ? null : await choose(remote, settings);
+        parts = choice?.parts;
+        mode = choice?.mode ?? RestoreMode.merge;
         allowed = parts != null && parts.isNotEmpty;
       } else {
         allowed = ask != null && !_disposed && await ask(action, remote);
@@ -355,13 +375,13 @@ class RemoteSyncService extends ChangeNotifier {
     }
     if (!allowed) return await _reply(response, 403, 'Rejected on the device');
     if (settings == null) {
-      final exported = await BackupService(store).exportAll(includeSensitiveData: includeAccounts);
+      final exported = await _backup.exportAll(includeSensitiveData: includeAccounts);
       return await _reply(response, 200, 'ok', exported);
     }
     syncing = true;
     _changed();
     try {
-      await BackupService(store).restoreAll(onlySyncParts(settings, parts));
+      await restoreBackup(_backup, store, settings, BackupScope.all, parts: parts, mode: mode, clearAppExtras: false);
       return await _reply(response, 200, 'ok', true);
     } on Object {
       return await _reply(response, 500, 'apply settings failed');
@@ -382,7 +402,7 @@ class RemoteSyncService extends ChangeNotifier {
 
   /// What a send carries: this device's settings in 3.x's backup layout,
   /// with account cookies and WebDAV servers only with [includeAccounts].
-  Future<Map<String, Object?>> outgoing() => BackupService(store).exportAll(includeSensitiveData: includeAccounts);
+  Future<Map<String, Object?>> outgoing() => _backup.exportAll(includeSensitiveData: includeAccounts);
 
   /// Whether the device at `ip:port` takes parts on their own (its status
   /// says [RemoteSyncProtocol.partsKey]); false for 3.x, upstream pure_live
@@ -427,11 +447,11 @@ class RemoteSyncService extends ChangeNotifier {
   static Map<String, Object?> _partialPacket(Map<String, Object?> settings) =>
       RemoteSyncProtocol.settingsPacket(settings: settings, sections: syncSectionsOf(settings));
 
-  /// Takes the settings of `ip:port` with [code] and applies them here;
-  /// true on success (3.x `getRemoteSettings` + import).
-  Future<bool> receive(String ip, int port, String code) async {
+  /// Takes the settings of `ip:port` with [code] and applies them here using
+  /// [mode] ([RestoreMode.merge] by default); true on success.
+  Future<bool> receive(String ip, int port, String code, {RestoreMode mode = RestoreMode.merge}) async {
     final settings = await fetch(ip, port, code);
-    return settings != null && await apply(settings);
+    return settings != null && await apply(settings, mode: mode);
   }
 
   /// Reads the settings of `ip:port` with [code] without applying them (the
@@ -449,9 +469,24 @@ class RemoteSyncService extends ChangeNotifier {
   }
 
   /// Applies settings [fetch] read, only [parts] of them when given (the
-  /// rest stays as it is); true on success.
-  Future<bool> apply(Map<String, Object?> settings, {Set<SyncPart>? parts}) => _busy(() async {
-    await BackupService(store).restoreAll(onlySyncParts(settings, parts));
+  /// rest stays as it is), using [mode] ([RestoreMode.merge] by default);
+  /// true on success.
+  Future<bool> apply(
+    Map<String, Object?> settings, {
+    Set<SyncPart>? parts,
+    RestoreMode mode = RestoreMode.merge,
+    String? expectedFingerprint,
+  }) => _busy(() async {
+    await restoreBackup(
+      _backup,
+      store,
+      settings,
+      BackupScope.all,
+      parts: parts,
+      mode: mode,
+      expectedFingerprint: expectedFingerprint,
+      clearAppExtras: false,
+    );
     return true;
   });
 
@@ -472,10 +507,19 @@ class RemoteSyncService extends ChangeNotifier {
 
   Future<bool> _busy(Future<bool> Function() work) async {
     if (_disposed || syncing) return false;
+    lastErrorKey = null;
     syncing = true;
     _changed();
     try {
       return await work().timeout(requestTimeout);
+    } on RestoreStaleException {
+      lastErrorKey = 'backup_restore_stale';
+      return false;
+      // BackupService signals a concurrent restore with StateError.
+      // ignore: avoid_catching_errors
+    } on StateError {
+      lastErrorKey = 'backup_restore_busy';
+      return false;
     } on Object {
       return false;
     } finally {

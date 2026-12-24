@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:live_core/live_core.dart';
+import 'package:live_net/live_net.dart';
 import 'package:live_store/live_store.dart';
 import 'package:live_ui/live_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,6 +16,7 @@ import 'package:pure_live/app/services.dart';
 import 'package:pure_live/features/backup/backup_page.dart';
 import 'package:pure_live/features/backup/tv_sync.dart';
 import 'package:pure_live/features/search/search_history.dart';
+import 'package:pure_live/features/web_dav/web_dav_page.dart';
 import 'package:pure_live/routes/app_navigator.dart';
 import 'package:pure_live/routes/route_args.dart';
 import 'package:pure_live/routes/route_path.dart';
@@ -219,6 +221,106 @@ void main() {
       expect(normalizeTvAddress('HTTP://TV.local/'), 'http://tv.local');
       expect(normalizeTvAddress('http://user@tv:1/'), isNull);
       expect(normalizeTvAddress('http://tv:1/api?x=1'), isNull);
+    });
+
+    test('merge handles tag ID collision, cascades tag IDs, preserves live alerts, and replace prunes them', () async {
+      final store = services.store;
+      final service = BackupService(store);
+      await store.follows.add(_room('1'));
+      await store.tags.replaceAll(
+        const [StoreTag(id: 'same-id', name: 'Gaming')],
+        {
+          'douyu:1': ['same-id'],
+        },
+      );
+      await store.settings.setAll({
+        Settings.liveAlertEnabled: true,
+        Settings.liveAlertRoomKeys: ['douyu:1'],
+        Settings.liveAlertTagIds: ['same-id'],
+      });
+
+      final incoming = <String, Object?>{
+        'backupVersion': 4,
+        'favorite': {
+          'favoriteRooms': [_room('2').toJson()],
+          'favoriteAreas': <Object?>[],
+        },
+        'tags': {
+          'tags': [
+            {'id': 'same-id', 'name': 'Music', 'description': '', 'order': 0},
+          ],
+          'roomTagsMap': {
+            'douyu:2': ['same-id'],
+          },
+        },
+        'refresh': {
+          'liveAlertEnabled': false,
+          'liveAlertRoomKeys': ['douyu:2'],
+          'liveAlertTagIds': ['same-id'],
+        },
+        RoomLiveOpenStore.backupSection: {
+          'version': 1,
+          'items': [const RoomLiveOpenRule.tag(id: 'rule-music', tag: 'same-id').toJson()],
+        },
+      };
+
+      final preview = await previewRestore(store, incoming, BackupScope.all);
+      expect(preview.preservesLiveAlertsOnMerge, isTrue);
+      expect(preview.liveAlertImpact, (removed: 1, pauses: false));
+
+      await restoreBackup(service, store, incoming, BackupScope.all, expectedFingerprint: preview.fingerprint);
+      expect(await _followIds(store), ['1', '2']);
+      final tags = await store.tags.all();
+      expect(tags, hasLength(2));
+      final music = tags.singleWhere((tag) => tag.name == 'Music');
+      expect(music.id, isNot('same-id'));
+      expect(await store.tags.tagsOf(_room('2')), [music.id]);
+      expect((await store.roomLiveOpen.all()).single.tagId, music.id);
+      expect(store.settings.get(Settings.liveAlertEnabled), isTrue, reason: 'merge preserves local live-alert switch');
+      expect(store.settings.get(Settings.liveAlertRoomKeys), ['douyu:1', 'douyu:2']);
+      expect(store.settings.get(Settings.liveAlertTagIds), ['same-id', music.id]);
+
+      // Replacing follows prunes removed per-room live alerts and pauses alerts when no targets remain.
+      await store.settings.setAll({
+        Settings.liveAlertEnabled: true,
+        Settings.liveAlertRoomKeys: ['douyu:1'],
+        Settings.liveAlertTagIds: const <String>[],
+      });
+      final followsOnly = <String, Object?>{
+        'backupVersion': 4,
+        'backupScope': 'favorites',
+        'favorite': {
+          'favoriteRooms': [_room('2').toJson()],
+          'favoriteAreas': <Object?>[],
+        },
+      };
+      final replacePreview = await previewRestore(store, followsOnly, BackupScope.follows);
+      expect(replacePreview.liveAlertImpact, (removed: 1, pauses: true));
+      await restoreBackup(
+        service,
+        store,
+        followsOnly,
+        BackupScope.follows,
+        mode: RestoreMode.replace,
+        expectedFingerprint: replacePreview.fingerprint,
+      );
+      expect(await _followIds(store), ['2']);
+      expect(store.settings.get(Settings.liveAlertRoomKeys), isEmpty);
+      expect(store.settings.get(Settings.liveAlertEnabled), isFalse);
+    });
+
+    test('restoreBackup rejects a stale preview fingerprint before writing', () async {
+      final store = services.store;
+      final service = BackupService(store);
+      await store.follows.add(_room('1'));
+      final file = _legacyBackup([_room('2')]);
+      final preview = await previewRestore(store, file, BackupScope.all);
+      await store.follows.add(_room('3'));
+      await expectLater(
+        restoreBackup(service, store, file, BackupScope.all, expectedFingerprint: preview.fingerprint),
+        throwsA(isA<RestoreStaleException>()),
+      );
+      expect(await _followIds(store), ['1', '3']);
     });
   });
 
@@ -1140,6 +1242,134 @@ void main() {
       expect(find.byKey(const ValueKey('fake-camera')), findsOneWidget);
     });
   });
+
+  group('WebDAV incremental sync', () {
+    testWidgets('merges latest remote backup and uploads union snapshot when local has extra rooms', (tester) async {
+      final dav = _MiniWebDav()
+        ..files['purelive_2026-09-01T10_00_00.json.gz'] = utf8.encode(
+          jsonEncode({
+            'backupVersion': 4,
+            'favorite': {
+              'favoriteRooms': [_room('2').toJson()],
+              'favoriteAreas': <Object?>[],
+            },
+          }),
+        );
+      final services = (await tester.runAsync(() async {
+        final s = await testServices();
+        await s.store.follows.add(_room('1'));
+        await s.store.settings.set(Settings.liveAlertEnabled, true);
+        await s.store.webdav.add(
+          const WebDavConfig(name: 'home', address: 'https://dav.test/dav/', username: 'u', password: 'p'),
+        );
+        await s.store.webdav.select('home');
+        return s;
+      }))!;
+      addTearDown(() => tester.runAsync(services.close));
+      final strings = (await tester.runAsync(loadStrings))!;
+      final toasts = <String>[];
+      final previous = AppNavigator.toast;
+      AppNavigator.toast = toasts.add;
+      addTearDown(() => AppNavigator.toast = previous);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appServicesProvider.overrideWithValue(services),
+            webDavHttpProvider.overrideWithValue(dav),
+            webDavClockProvider.overrideWithValue(() => _now),
+          ],
+          child: LiveUiScope(
+            config: LiveUiConfig(strings: strings.ui),
+            child: MaterialApp(
+              theme: const LiveTheme(primaryColor: Colors.blue).light,
+              home: const WebDavPage(route: RouteArgs(RoutePath.kWebDavPage)),
+            ),
+          ),
+        ),
+      );
+      await _settle(tester);
+
+      expect(find.byKey(const ValueKey('webdav-incremental-sync')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('webdav-incremental-sync')));
+      await _settle(tester);
+      expect(find.text('关注的直播间：1 → 2（新增 1）'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('backup-restore-confirm')));
+      await _settle(tester);
+
+      expect(await tester.runAsync(() => _followIds(services.store)), ['1', '2']);
+      const uploadedName = 'purelive_2026-10-01T20_00_00.json.gz';
+      expect(dav.files.containsKey(uploadedName), isTrue);
+      final uploaded = BackupService.decode(dav.files[uploadedName]!);
+      final rooms = ((uploaded['favorite']! as Map)['favoriteRooms']! as List).cast<Map<Object?, Object?>>();
+      expect([for (final room in rooms) room['roomId']], ['1', '2']);
+      expect(toasts.last, '已合并并上传更新到 $uploadedName');
+
+      // Syncing again when already matching merges cleanly without uploading a redundant file.
+      final countBefore = dav.files.length;
+      await tester.tap(find.byKey(const ValueKey('webdav-incremental-sync')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('backup-restore-confirm')));
+      await _settle(tester);
+      expect(dav.files.length, countBefore);
+      expect(toasts.last, '已完成合并同步，云端已是最新');
+    });
+  });
+}
+
+final class _MiniWebDav implements LiveHttp {
+  final Map<String, List<int>> files = {};
+
+  @override
+  Future<LiveResponse> send(LiveRequest request) async {
+    final segments = [
+      for (final s in request.url.pathSegments)
+        if (s.isNotEmpty) s,
+    ];
+    final key = segments.skip(1).join('/');
+    switch (request.method) {
+      case 'PROPFIND':
+        final items = StringBuffer(
+          [
+            '<D:response><D:href>/dav/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/>',
+            '</D:resourcetype></D:prop></D:propstat></D:response>',
+          ].join(),
+        );
+        for (final entry in files.entries) {
+          final modified = entry.key.contains('2026-10-01')
+              ? 'Thu, 01 Oct 2026 20:00:00 GMT'
+              : 'Tue, 01 Sep 2026 10:00:00 GMT';
+          items.write(
+            [
+              '<D:response><D:href>/dav/${Uri.encodeComponent(entry.key)}</D:href><D:propstat><D:prop>',
+              '<D:resourcetype/><D:getcontentlength>${entry.value.length}</D:getcontentlength>',
+              '<D:getlastmodified>$modified</D:getlastmodified></D:prop></D:propstat></D:response>',
+            ].join(),
+          );
+        }
+        return LiveResponse(
+          status: 207,
+          bytes: utf8.encode('<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">$items</D:multistatus>'),
+          url: request.url,
+        );
+      case 'GET':
+        final bytes = files[key];
+        return bytes == null
+            ? LiveResponse(status: 404, bytes: const [], url: request.url)
+            : LiveResponse(status: 200, bytes: bytes, url: request.url);
+      case 'PUT':
+        files[key] = request.body ?? const [];
+        return LiveResponse(status: 201, bytes: const [], url: request.url);
+      default:
+        return LiveResponse(status: 405, bytes: const [], url: request.url);
+    }
+  }
+
+  @override
+  Future<LiveStreamedResponse> open(LiveRequest request) => throw UnimplementedError();
+
+  @override
+  void close() {}
 }
 
 List<String> _toasts = [];

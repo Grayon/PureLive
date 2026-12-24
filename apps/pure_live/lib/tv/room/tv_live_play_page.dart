@@ -7,17 +7,22 @@ import 'package:live_core/live_core.dart';
 import 'package:live_player/live_player.dart';
 import 'package:live_store/live_store.dart';
 import 'package:live_ui/live_ui.dart';
+import 'package:live_vod/live_vod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pure_live/app/bootstrap.dart';
 import 'package:pure_live/app/music_player.dart';
 import 'package:pure_live/app/network.dart';
 import 'package:pure_live/app/services.dart';
 import 'package:pure_live/app/ui_mode.dart';
+import 'package:pure_live/app/video_catalog.dart';
+import 'package:pure_live/app/vod.dart';
 import 'package:pure_live/features/live_play/dialogs/room_dialogs.dart' show sleepTimerMaxMinutes, sleepTimerPresets;
 import 'package:pure_live/features/live_play/logic/background_playback.dart';
+import 'package:pure_live/features/live_play/logic/predictive_back.dart';
 import 'package:pure_live/features/live_play/logic/room_controller.dart';
 import 'package:pure_live/features/live_play/player/player_view.dart' show videoFits;
 import 'package:pure_live/features/live_play/player/video_frame_export.dart';
+import 'package:pure_live/features/live_play/replay/replay_scrub.dart';
 import 'package:pure_live/i18n/i18n.dart';
 import 'package:pure_live/routes/app_navigator.dart';
 import 'package:pure_live/routes/route_args.dart';
@@ -28,6 +33,10 @@ import 'package:pure_live/shared/danmaku/styled_danmaku_overlay.dart';
 import 'package:pure_live/shared/danmaku/user_marks.dart';
 import 'package:pure_live/shared/remote/playback_remote.dart';
 import 'package:pure_live/shared/remote/playback_target.dart';
+import 'package:pure_live/shared/rooms/archive/archive_public_site.dart';
+import 'package:pure_live/shared/rooms/archive/archive_recording.dart';
+import 'package:pure_live/shared/rooms/archive/bilibili_archive_controller.dart';
+import 'package:pure_live/shared/rooms/archive_navigation.dart';
 import 'package:pure_live/shared/rooms/auto_room_switch.dart';
 import 'package:pure_live/shared/rooms/playback_hud.dart';
 import 'package:pure_live/shared/rooms/playback_interruption.dart';
@@ -36,9 +45,11 @@ import 'package:pure_live/shared/rooms/room_area.dart';
 import 'package:pure_live/shared/rooms/room_gain.dart';
 import 'package:pure_live/shared/rooms/room_menu.dart';
 import 'package:pure_live/shared/rooms/room_rotation_dialog.dart';
+import 'package:pure_live/shared/rooms/room_texts.dart';
 import 'package:pure_live/shared/rooms/timed_room_rotation.dart';
 import 'package:pure_live/tv/room/tv_chat_panel.dart';
 import 'package:pure_live/tv/room/tv_danmaku_drawer.dart';
+import 'package:pure_live/tv/room/tv_replay_overlays.dart';
 import 'package:pure_live/tv/room/tv_room_overlays.dart';
 import 'package:pure_live/tv/room/tv_room_settings_panel.dart';
 import 'package:pure_live/tv/room/tv_super_chat_panel.dart';
@@ -47,6 +58,7 @@ import 'package:pure_live/tv/tv_theme.dart';
 import 'package:pure_live/tv/wallpaper/tv_wallpaper_layer.dart';
 import 'package:pure_live/tv/widgets/tv_button.dart';
 import 'package:pure_live/tv/widgets/tv_dialogs.dart';
+import 'package:pure_live/tv/widgets/tv_focus_region.dart';
 import 'package:pure_live/tv/widgets/tv_focusable.dart';
 import 'package:pure_live/tv/widgets/tv_room_appointment.dart';
 import 'package:pure_live/tv/widgets/tv_room_dialog.dart';
@@ -161,12 +173,24 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
 
   final FocusNode _keys = FocusNode(debugLabel: 'tv room keys');
   final FocusNode _firstControl = FocusNode(debugLabel: 'tv room first control');
+  final FocusNode _replayPlayFocus = FocusNode(debugLabel: 'tv replay play');
+  final FocusNode _controlsFocus = FocusNode(debugLabel: 'tv room controls');
   final FocusNode _captureFocus = FocusNode(debugLabel: 'tv room frame capture');
   final _frameCapture = TvVideoFrameCaptureAction();
   final FocusNode _superChatFocus = FocusNode(debugLabel: 'tv room super chats');
   final FocusNode _chatFocus = FocusNode(debugLabel: 'tv room complete chat');
+  late final ReplayScrubController _replayScrub = ReplayScrubController(
+    archive: () => _controller?.archive,
+    onInteract: _onReplayScrubInteract,
+    onHolding: _onReplayScrubHold,
+  );
   FocusNode? _settingsInitialFocus;
   bool _chatOpen = false;
+  bool _episodesOpen = false;
+  bool _pickingReplay = false;
+  bool _scrubHolding = false;
+  ArchiveRoomArguments? _archiveArgs;
+  bool _holdsBackChannel = false;
   List<LiveRoom> _playlist = const [];
   int _index = 0;
   LiveRoomController? _controller;
@@ -178,6 +202,9 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
   StreamSubscription<List<LiveRoom>>? _queueRotationEdits;
   StreamSubscription<PlaybackState>? _autoRoomStates;
   StreamSubscription<bool>? _mirrorSubscription;
+  StreamSubscription<bool>? _followSubscription;
+  String? _followWatchedKey;
+  bool _followed = false;
   PlaybackSession? _session;
   MpvEngineConfig? _sessionConfig;
   final _retired = Completer<void>();
@@ -238,22 +265,31 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
     if (arguments case LiveRoomArgs(:final onRetire)) {
       onRetire?.call(_retired.future);
     }
-    final (room, list) = switch (arguments) {
-      final TvRoomArgs args => (args.room, args.playlist),
-      LiveRoomArgs(:final room, :final playlist) => (room, playlist),
-      final LiveRoom room => (room, const <LiveRoom>[]),
-      _ => (null, const <LiveRoom>[]),
+    if (arguments case final ArchiveRoomArguments archiveArgs) {
+      _archiveArgs = archiveArgs;
+      archiveArgs.onRetire?.call(_retired.future);
+    }
+    final (room, list, initialArchive) = switch (arguments) {
+      final ArchiveRoomArguments args => (args.selection.presenter, const <LiveRoom>[], args.selection),
+      final TvRoomArgs args => (args.room, args.playlist, null),
+      LiveRoomArgs(:final room, :final playlist) => (room, playlist, null),
+      final LiveRoom room => (room, const <LiveRoom>[], null),
+      _ => (null, const <LiveRoom>[], null),
     };
     if (room == null) {
       _problem = i18n('get_room_info_failed_retry');
       return;
     }
     if (arguments is TvRoomArgs) _shown = arguments.shown;
+    if (defaultTargetPlatform == TargetPlatform.android && !RoomBackChannel.instance.held) {
+      _holdsBackChannel = true;
+      unawaited(RoomBackChannel.instance.hold(this, _nativeBack));
+    }
     final at = list.indexWhere(room.hasSameIdentity);
     _playlist = at < 0 ? [room, ...list] : list;
     _index = at < 0 ? 0 : at;
     _remote = ref.read(appServicesProvider).remoteControl;
-    _remoteTarget = playbackRemoteTarget(
+    final baseTarget = playbackRemoteTarget(
       available: () => mounted && (ModalRoute.isCurrentOf(context) ?? true),
       room: () => _room,
       session: () => _controller?.session,
@@ -267,7 +303,15 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
           await setTvDanmakuVisible(settings, visible: !visible);
           return true;
         },
+        'follow': _remoteFollow,
       },
+    );
+    _remoteTarget = RemotePlaybackTarget(
+      available: baseTarget.available,
+      scope: baseTarget.scope,
+      suspend: baseTarget.suspend,
+      execute: baseTarget.execute,
+      snapshot: () => {...baseTarget.snapshot(), 'followed': _followed},
     );
     _remote!.register(_remoteTarget!);
     _autoRoomSwitch = AutoRoomSwitch(
@@ -277,6 +321,7 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
       maySwitch: () =>
           !_rotation.active &&
           !(_controller?.interruptionHeld ?? false) &&
+          !(_controller?.isArchive ?? false) &&
           mounted &&
           _controller?.sleepDeadline == null &&
           !(_controller?.sleepTimerFinished ?? false) &&
@@ -301,7 +346,12 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
         .watch(Settings.videoMirror)
         .distinct()
         .listen(_onVideoMirrorChanged);
-    _open(_playlist[_index]);
+    _open(_playlist[_index], initialArchive: initialArchive);
+  }
+
+  Future<void> _nativeBack() async {
+    if (!mounted) return;
+    await Navigator.of(context).maybePop();
   }
 
   static bool _sessionUsesAndroidSurfaceView(PlaybackSession? session, MpvEngineConfig? config) {
@@ -316,15 +366,41 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
     if (room == null || !_sessionUsesAndroidSurfaceView(_session, _sessionConfig)) return;
     // Native SurfaceView underlay cannot mirror MediaCodec pixels via View.setScaleX(-1f);
     // reopen cleanly on Flutter's SurfaceProducer path so VideoReflection applies.
+    final controller = _controller;
+    if (controller != null && controller.isArchive && controller.archiveSelection != null) {
+      final selection = controller.archiveSelection!;
+      final partId = controller.archive?.video?.id;
+      final position = controller.archive?.position;
+      setState(
+        () => _open(
+          selection.presenter,
+          initialArchive: selection,
+          initialArchivePartId: partId,
+          initialArchiveStart: position,
+        ),
+      );
+      return;
+    }
     setState(() => _open(room));
   }
 
-  void _open(LiveRoom room, {bool automatic = false}) {
+  void _open(
+    LiveRoom room, {
+    bool automatic = false,
+    ArchiveSelection? initialArchive,
+    String? initialArchivePartId,
+    Duration? initialArchiveStart,
+  }) {
     final audioOnly = automatic && (_controller?.audioOnly ?? false);
     _autoRoomSwitch?.setRoom(room, automatic: automatic);
     final previousClose = _closeRoom();
     TvWallpaperVideo.trackCleanup(previousClose);
-    final site = ref.read(sitesProvider).maybeOf(room.platform);
+    final sites = ref.read(sitesProvider);
+    final site =
+        sites.maybeOf(room.platform) ??
+        (initialArchive != null
+            ? PublicVideoArchiveSite.forSelection(initialArchive, ref.read(publicVideoSourcesProvider))
+            : null);
     if (site == null) {
       _problem = i18n('platform_retired');
       return;
@@ -338,6 +414,9 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
     final controller = _controller = LiveRoomController(
       room: room,
       site: site,
+      archiveSiteOf: sites.maybeOf,
+      archiveFactory: roomArchiveFactory(ref, session),
+      initialArchive: initialArchive,
       session: session,
       danmaku: danmaku.connectionFor(site.id),
       danmakuSupported: danmaku.supports(site.id),
@@ -355,21 +434,65 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
     _background = RoomBackgroundPolicy(controller: controller, settings: store.settings)..start();
     controller.addListener(_syncAutoRoomSwitch);
     _autoRoomStates = session.states.listen((_) => _syncAutoRoomSwitch());
+    _syncFollowSubscription(controller);
+    _replayScrub.syncOwner();
     // Wait for both wallpaper teardown and the previous room's hardware
     // decoder/DispLink release (bounded) before starting the replacement room.
     unawaited(
       Future.wait<void>([
         _wallpaperReady,
         previousClose.catchError((Object _) {}).timeout(const Duration(milliseconds: 1500), onTimeout: () {}),
-      ]).then((_) {
-        if (mounted && identical(_controller, controller)) unawaited(controller.start());
+      ]).then((_) async {
+        if (!mounted || !identical(_controller, controller)) return;
+        await controller.start();
+        if (!mounted || !identical(_controller, controller)) return;
+        if (initialArchive != null &&
+            (initialArchivePartId != null || (initialArchiveStart != null && initialArchiveStart > Duration.zero))) {
+          await controller.playArchive(initialArchive, partId: initialArchivePartId, start: initialArchiveStart);
+        }
+        _replayScrub.syncOwner();
       }),
     );
+  }
+
+  LiveRoom? _followTarget(LiveRoomController? controller) {
+    if (controller == null) return null;
+    if (controller.isArchive) return controller.archiveSelection?.room;
+    return controller.room;
+  }
+
+  void _syncFollowSubscription(LiveRoomController controller) {
+    final target = _followTarget(controller);
+    if (target == null) {
+      if (_followWatchedKey != null || _followSubscription != null || _followed) {
+        _followWatchedKey = null;
+        unawaited(_followSubscription?.cancel());
+        _followSubscription = null;
+        if (mounted && _followed) {
+          setState(() => _followed = false);
+        } else {
+          _followed = false;
+        }
+      }
+      return;
+    }
+    final key = target.identityKey;
+    if (_followWatchedKey == key && _followSubscription != null) return;
+    _followWatchedKey = key;
+    _followed = false;
+    unawaited(_followSubscription?.cancel());
+    _followSubscription = ref.read(storeProvider).follows.watchContains(target).listen((value) {
+      if (mounted && identical(_controller, controller) && _followed != value) {
+        setState(() => _followed = value);
+      }
+    });
   }
 
   void _syncAutoRoomSwitch() {
     final controller = _controller;
     if (controller == null) return;
+    _replayScrub.syncOwner();
+    _syncFollowSubscription(controller);
     controller.reevaluateInterruptionRestoration();
     if (_rotation.active) _rotation.observe(controller.room, eligible: _canRotate);
     _autoRoomSwitch?.update(
@@ -387,6 +510,7 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
         _rotationForeground &&
         !_controls &&
         !_panel &&
+        !_episodesOpen &&
         !_settings &&
         !_superChatPanel &&
         !_chatOpen &&
@@ -680,17 +804,28 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
 
   Future<void> _closeRoom() {
     _roomAreaVisit.cancel();
-    _controller?.removeListener(_syncAutoRoomSwitch);
+    _replayScrub.cancel();
+    final controller = _controller;
+    controller?.removeListener(_syncAutoRoomSwitch);
     unawaited(_autoRoomStates?.cancel());
     _autoRoomStates = null;
+    unawaited(_followSubscription?.cancel());
+    _followSubscription = null;
+    _followWatchedKey = null;
+    _followed = false;
     _background?.dispose();
     _background = null;
-    _controller?.dispose();
+    controller?.dispose();
     _controller = null;
+    _replayScrub.syncOwner();
+    final archiveRetirement = controller?.archiveRetirement;
     final session = _session;
     _session = null;
     _sessionConfig = null;
-    final pending = session?.waitForResourceRelease() ?? Future<void>.value();
+    final pending = Future.wait<void>([
+      if (archiveRetirement != null) archiveRetirement.catchError((Object _) {}),
+      if (session != null) session.waitForResourceRelease(),
+    ]).then<void>((_) {});
     _pendingRetirements.add(pending);
     unawaited(
       pending.catchError((Object _) {}).whenComplete(() {
@@ -702,6 +837,19 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
 
   @override
   void dispose() {
+    if (_holdsBackChannel) {
+      _holdsBackChannel = false;
+      unawaited(RoomBackChannel.instance.release(this));
+    }
+    if (_archiveArgs case final args? when _controller != null) {
+      final archive = _controller!.archive;
+      final video = archive?.video;
+      args.onProgress?.call(
+        _controller!.archiveSelection?.recording.id ?? args.selection.recording.id,
+        video is BilibiliArchivePart ? video.part.page : null,
+        archive?.position ?? Duration.zero,
+      );
+    }
     _roomAreaVisit.dispose();
     _rotationLifecycle.dispose();
     unawaited(_mirrorSubscription?.cancel());
@@ -727,8 +875,11 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
         },
       ),
     );
+    _replayScrub.dispose();
     _keys.dispose();
     _firstControl.dispose();
+    _replayPlayFocus.dispose();
+    _controlsFocus.dispose();
     _captureFocus.dispose();
     _frameCapture.dispose();
     _superChatFocus.dispose();
@@ -738,23 +889,178 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
 
   LiveRoom? get _room => _controller?.room ?? (_playlist.isEmpty ? null : _playlist[_index]);
 
+  void _onReplayScrubInteract() {
+    if (mounted && _controls) _touch();
+  }
+
+  void _onReplayScrubHold(bool holding) {
+    if (!mounted) return;
+    if (_scrubHolding != holding) {
+      setState(() => _scrubHolding = holding);
+    }
+    if (holding) {
+      _hideControls?.cancel();
+    } else if (_controls) {
+      _touch();
+    }
+  }
+
+  Future<void> _toggleReplayPlayback() async {
+    final controller = _controller;
+    if (controller == null || !controller.isArchive) return;
+    _replayScrub.cancel();
+    await controller.togglePlayback();
+    if (mounted && identical(controller, _controller) && _controls) _touch();
+  }
+
+  Future<void> _seekReplayBy(Duration delta) async {
+    final archive = _controller?.archive;
+    if (archive == null || archive.busy || archive.duration <= Duration.zero) return;
+    _replayScrub.cancel();
+    final target = archive.position + delta;
+    final clamped = target < Duration.zero
+        ? Duration.zero
+        : target > archive.duration
+        ? archive.duration
+        : target;
+    await archive.seek(clamped);
+    if (mounted && _controls) _touch();
+  }
+
+  Future<void> _pickReplayRate() async {
+    final controller = _controller;
+    final archive = controller?.archive;
+    if (controller == null || archive == null || archive.busy) return;
+    _hideControls?.cancel();
+    final picked = await showTvArchiveRateChoice(context, current: archive.rate);
+    if (!mounted || !identical(controller, _controller) || !identical(archive, controller.archive)) return;
+    if (picked != null && picked != archive.rate) {
+      final ok = await archive.setRate(picked);
+      if (!ok && mounted) AppNavigator.toast(i18n('archive_rate_unavailable'));
+    }
+    if (mounted && _controls) _touch();
+  }
+
+  void _openEpisodes() {
+    final controller = _controller;
+    if (controller == null || !controller.isArchive) return;
+    _replayScrub.cancel();
+    _hideControls?.cancel();
+    setState(() {
+      _episodesOpen = true;
+      _controls = false;
+      _panel = false;
+      _settings = false;
+      _superChatPanel = false;
+      _chatOpen = false;
+    });
+    _syncAutoRoomSwitch();
+  }
+
+  Future<void> _selectArchivePart(ArchiveVideo part) async {
+    final controller = _controller;
+    final archive = controller?.archive;
+    if (controller == null || archive == null || archive.busy) return;
+    _replayScrub.cancel();
+    _hide();
+    await archive.open(part.id);
+    _replayScrub.syncOwner();
+  }
+
+  Future<void> _selectArchiveRecording(ArchiveRecording recording) async {
+    final controller = _controller;
+    final selection = controller?.archiveSelection;
+    if (controller == null || selection == null) return;
+    _replayScrub.cancel();
+    _hide();
+    await controller.playArchive(
+      ArchiveSelection(recording: recording, room: selection.room, recordings: selection.recordings),
+    );
+    _replayScrub.syncOwner();
+  }
+
+  Future<void> _leaveArchive() async {
+    final controller = _controller;
+    if (controller == null || !controller.isArchive || !controller.canReturnToLive) return;
+    _replayScrub.cancel();
+    _hide();
+    await controller.leaveArchive();
+    _replayScrub.syncOwner();
+  }
+
+  Future<void> _openReplayPicker() async {
+    if (_pickingReplay) return;
+    final controller = _controller;
+    final session = _session;
+    if (controller == null || session == null) return;
+    final sourceRoom = controller.isArchive ? controller.archiveSelection?.room : controller.room;
+    if (!controller.isArchive && (sourceRoom == null || !supportsRoomArchives(sourceRoom))) return;
+    _pickingReplay = true;
+    final wasPlaying = session.state.status == PlaybackStatus.playing;
+    final identity = controller.room.identityKey;
+    _replayScrub.cancel();
+    _hide();
+    try {
+      if (wasPlaying) await session.pause();
+      if (!mounted || !identical(controller, _controller) || controller.isDisposed) return;
+      final choice = await pickReplayArchive(context, sourceRoom);
+      if (!mounted || !identical(controller, _controller) || controller.isDisposed) return;
+      if (choice != null) {
+        if (!controller.isArchive && controller.room.identityKey != identity) return;
+        await controller.playArchive(choice);
+        _replayScrub.syncOwner();
+        if (mounted && identical(controller, _controller)) _keys.requestFocus();
+        return;
+      }
+      if (wasPlaying &&
+          session.state.status == PlaybackStatus.paused &&
+          (controller.isArchive || controller.room.identityKey == identity)) {
+        await session.resume();
+      }
+    } on Object {
+      if (mounted) AppNavigator.toast(i18n('replay_open_failed'));
+    } finally {
+      _pickingReplay = false;
+    }
+  }
+
   void _showControls() {
+    final isArchive = _controller?.isArchive ?? false;
     setState(() {
       _controls = true;
       _panel = false;
+      _episodesOpen = false;
       _superChatPanel = false;
     });
     _touch();
     _syncAutoRoomSwitch();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _controls && _firstControl.context != null) _firstControl.requestFocus();
+      if (!mounted || !_controls) return;
+      if (isArchive) {
+        if (_replayPlayFocus.context != null && _replayPlayFocus.canRequestFocus) {
+          _replayPlayFocus.requestFocus();
+        } else {
+          tvFocusFirst(_controlsFocus);
+        }
+        return;
+      }
+      if (!_blocked && _firstControl.context != null && _firstControl.canRequestFocus) {
+        _firstControl.requestFocus();
+      } else {
+        tvFocusFirst(_controlsFocus);
+      }
     });
   }
 
   /// Restarts the controls' timeout (a key or a choice in them).
   void _touch() {
     _hideControls?.cancel();
-    if (_frameCapture.busy) return;
+    final controller = _controller;
+    if (_frameCapture.busy ||
+        _scrubHolding ||
+        (controller != null && controller.isArchive && controller.session.state.status == PlaybackStatus.paused)) {
+      return;
+    }
     _hideControls = Timer(controlsTimeout, () {
       if (mounted && _controls) _hide();
     });
@@ -762,9 +1068,11 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
 
   void _hide() {
     _hideControls?.cancel();
+    _replayScrub.cancel();
     setState(() {
       _controls = false;
       _panel = false;
+      _episodesOpen = false;
       _settings = false;
       _settingsInitialFocus = null;
       _superChatPanel = false;
@@ -778,6 +1086,7 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
     _hideControls?.cancel();
     setState(() {
       _panel = true;
+      _episodesOpen = false;
       _settings = false;
       _superChatPanel = false;
       _chatOpen = false;
@@ -788,11 +1097,13 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
 
   void _openSettings({TvRoomSettingsTab tab = TvRoomSettingsTab.danmaku}) {
     _hideControls?.cancel();
+    _replayScrub.cancel();
     setState(() {
       _settingsTab = tab;
       _settingsInitialFocus = null;
       _settings = true;
       _panel = false;
+      _episodesOpen = false;
       _superChatPanel = false;
       _chatOpen = false;
       _controls = false;
@@ -826,6 +1137,7 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
       _index = index;
       _open(_playlist[index], automatic: automatic);
       _panel = false;
+      _episodesOpen = false;
       _superChatPanel = false;
       _banner = true;
     });
@@ -847,18 +1159,74 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is KeyUpEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
+    final controller = _controller;
+    final isArchive = controller?.isArchive ?? false;
+    final isBack =
+        key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack || key == LogicalKeyboardKey.browserBack;
+    if (event is KeyUpEvent) {
+      if (isArchive &&
+          !_controls &&
+          !_episodesOpen &&
+          !_settings &&
+          !_panel &&
+          !_superChatPanel &&
+          !_chatOpen &&
+          (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.arrowRight) &&
+          _replayScrub.preview?.input == ReplayScrubInput.remote) {
+        unawaited(_replayScrub.commit());
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
     if (_panel) {
-      // The list walks by focus; Right closes it (it is on the left).
-      if (key == LogicalKeyboardKey.arrowRight) {
+      // The list walks by focus; Right or Back closes it (it is on the left).
+      if (key == LogicalKeyboardKey.arrowRight || isBack) {
         _hide();
         return KeyEventResult.handled;
       }
       return KeyEventResult.ignored;
     }
-    // The settings walk by focus; Back closes them.
-    if (_settings || _superChatPanel || _chatOpen) return KeyEventResult.ignored;
+    // The settings, episodes, chat and super-chat drawers walk by focus and handle Back.
+    if (_episodesOpen || _settings || _superChatPanel || _chatOpen) return KeyEventResult.ignored;
+    if (isBack) {
+      if (_replayScrub.preview != null) {
+        _replayScrub.cancel();
+        return KeyEventResult.handled;
+      }
+      if (_controls) {
+        _hide();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+    if (isArchive) {
+      if (_controls) {
+        _touch();
+        // Progress bar and buttons own directional traversal and OK.
+        return KeyEventResult.ignored;
+      }
+      if (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.arrowRight) {
+        _replayScrub.remoteStep(key == LogicalKeyboardKey.arrowRight ? 1 : -1);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown) {
+        if (event is KeyRepeatEvent) return KeyEventResult.handled;
+        _openEpisodes();
+        return KeyEventResult.handled;
+      }
+      if (isTvConfirmKey(key)) {
+        if (event is KeyRepeatEvent) return KeyEventResult.handled;
+        if (!_blocked) unawaited(_toggleReplayPlayback());
+        _showControls();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.contextMenu || key == LogicalKeyboardKey.info) {
+        _openSettings();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
     final up = key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.channelUp;
     final down = key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.channelDown;
     if (up || down) {
@@ -873,14 +1241,7 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
     }
     if (isTvConfirmKey(key)) {
       if (event is KeyRepeatEvent) return KeyEventResult.handled;
-      final controller = _controller;
-      if (_blocked) {
-        if (controller != null) {
-          unawaited(controller.stage == RoomStage.offline ? controller.load() : controller.retry());
-        }
-      } else {
-        _showControls();
-      }
+      if (_controller != null) _showControls();
       return KeyEventResult.handled;
     }
     // A17.4 c3: Left opens the rooms on the left; Right, the menu key and
@@ -900,14 +1261,24 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
 
   Future<bool> _remoteKey(String key) async {
     if (!mounted) return false;
+    final controller = _controller;
+    final isArchive = controller?.isArchive ?? false;
     if (key == 'previous' || key == 'next') {
+      if (isArchive) {
+        _openEpisodes();
+        return true;
+      }
       if (_playlist.length < 2) return false;
       switchBy(key == 'previous' ? -1 : 1);
       return true;
     }
     if (key == 'back') return await AppNavigator.mouseBack();
-    if (_chatOpen) return false;
-    if (_panel || _settings || _controls || _superChatPanel) {
+    if (_panel || _episodesOpen || _settings || _controls || _superChatPanel || _chatOpen) {
+      final appTarget = _remote?.applicationTarget;
+      if (appTarget != null && appTarget.available()) {
+        return await appTarget.execute(key, null);
+      }
+      if (_chatOpen) return false;
       final focus = FocusManager.instance.primaryFocus;
       if (key == 'ok') {
         final context = focus?.context;
@@ -924,6 +1295,23 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
       };
       return direction != null && (focus?.focusInDirection(direction) ?? false);
     }
+    if (isArchive) {
+      switch (key) {
+        case 'left':
+          _replayScrub.remoteStep(-1);
+        case 'right':
+          _replayScrub.remoteStep(1);
+        case 'up':
+        case 'down':
+          _openEpisodes();
+        case 'ok':
+          if (!_blocked) await _toggleReplayPlayback();
+          _showControls();
+        default:
+          return false;
+      }
+      return true;
+    }
     switch (key) {
       case 'up':
         switchBy(-1);
@@ -934,11 +1322,8 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
       case 'right':
         _openSettings();
       case 'ok':
-        if (_blocked) {
-          await _controller?.retry();
-        } else {
-          _showControls();
-        }
+        if (_controller == null) return false;
+        _showControls();
       default:
         return false;
     }
@@ -953,6 +1338,7 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
       _controls = false;
       _settings = false;
       _panel = false;
+      _episodesOpen = false;
       _superChatPanel = false;
     });
     _syncAutoRoomSwitch();
@@ -976,6 +1362,7 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
       _controls = false;
       _settings = false;
       _panel = false;
+      _episodesOpen = false;
       _chatOpen = false;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1147,8 +1534,35 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
     if (mounted && _controls) _touch();
   }
 
+  Future<bool> _remoteFollow() async {
+    final room = _followTarget(_controller);
+    if (!mounted || room == null) return false;
+    final store = ref.read(storeProvider);
+    final followed = await store.follows.contains(room);
+    if (!mounted || _followTarget(_controller)?.hasSameIdentity(room) != true) return false;
+    if (followed) {
+      final name = room.displayNick(platformName(room.platform));
+      try {
+        final removed = await store.follows.remove(room);
+        if (removed && mounted && _followTarget(_controller)?.hasSameIdentity(room) == true) {
+          setState(() => _followed = false);
+          AppNavigator.toast(i18n('room_unfollowed', args: {'name': name}));
+        }
+        return removed;
+      } on Object {
+        AppNavigator.toast(i18n('favorite_changes_save_failed'));
+        return false;
+      }
+    }
+    final added = await followRoom(store, room);
+    if (added && mounted && _followTarget(_controller)?.hasSameIdentity(room) == true) {
+      setState(() => _followed = true);
+    }
+    return added;
+  }
+
   Future<void> _toggleFollow({required bool followed}) async {
-    final room = _room;
+    final room = _followTarget(_controller);
     if (room == null) return;
     final store = ref.read(storeProvider);
     _hideControls?.cancel();
@@ -1174,13 +1588,15 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
-    // Back closes the list or the controls first, then leaves (the room
-    // shown is already in `TvRoomArgs.shown` for the page below).
+    // Back closes scrub preview, panels, or controls first, then leaves (the
+    // room shown is already in `TvRoomArgs.shown` for the page below).
     return PopScope<Object?>(
-      canPop: !_panel && !_settings && !_controls && !_superChatPanel && !_chatOpen,
+      canPop: !_panel && !_episodesOpen && !_settings && !_controls && !_superChatPanel && !_chatOpen && !_scrubHolding,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
-          if (_chatOpen) {
+          if (_replayScrub.preview != null) {
+            _replayScrub.cancel();
+          } else if (_chatOpen) {
             _closeChatList();
           } else {
             _hide();
@@ -1210,7 +1626,7 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
                       key: const ValueKey('tv-room-touch-surface'),
                       behavior: HitTestBehavior.opaque,
                       onTap: () {
-                        if (_blocked || _panel || _settings || _superChatPanel || _chatOpen) return;
+                        if (_panel || _episodesOpen || _settings || _superChatPanel || _chatOpen) return;
                         if (_controls) {
                           _hide();
                         } else {
@@ -1236,7 +1652,7 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
                             TvRoomStatus(controller: controller, playback: snapshot.data ?? controller.session.state),
                       ),
                     ),
-                    if (!_panel && !_settings && !_superChatPanel && !_chatOpen)
+                    if (!_panel && !_episodesOpen && !_settings && !_superChatPanel && !_chatOpen)
                       PlaybackHud(
                         telemetry: controller.telemetry,
                         controls: _controls,
@@ -1248,7 +1664,13 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
                           TvScale.of(context).px(_controls ? 170 : TvOverscan.vertical),
                         ),
                       ),
-                    if (_banner && !_controls && !_panel && !_settings && !_superChatPanel && !_chatOpen)
+                    if (_banner &&
+                        !_controls &&
+                        !_panel &&
+                        !_episodesOpen &&
+                        !_settings &&
+                        !_superChatPanel &&
+                        !_chatOpen)
                       Positioned(
                         left: 0,
                         top: 0,
@@ -1258,6 +1680,17 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
                               TvChannelBanner(room: controller.room, index: _index, count: _playlist.length),
                         ),
                       ),
+                    if (!_controls && !_episodesOpen && !_settings && !_panel && !_superChatPanel && !_chatOpen)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: ListenableBuilder(
+                          listenable: controller,
+                          builder: (context, _) =>
+                              controller.isArchive ? TvReplaySeekOverlay(scrub: _replayScrub) : const SizedBox.shrink(),
+                        ),
+                      ),
                     if (_controls)
                       Positioned(
                         left: 0,
@@ -1265,29 +1698,71 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
                         bottom: 0,
                         child: ListenableBuilder(
                           listenable: controller,
-                          builder: (context, _) => StreamBuilder<bool>(
-                            stream: ref.read(storeProvider).follows.watchContains(controller.room),
-                            builder: (context, followed) {
-                              final danmakuOn =
-                                  watchSetting(ref, Settings.enableDanmakuDisplay) &&
-                                  !watchSetting(ref, Settings.hideDanmaku);
-                              return TvRoomControls(
+                          builder: (context, _) {
+                            final danmakuOn =
+                                watchSetting(ref, Settings.enableDanmakuDisplay) &&
+                                !watchSetting(ref, Settings.hideDanmaku);
+                            if (controller.isArchive) {
+                              return TvReplayControls(
                                 controller: controller,
-                                followed: followed.data ?? false,
+                                scrub: _replayScrub,
                                 danmakuOn: danmakuOn,
+                                onTogglePlay: () => unawaited(_toggleReplayPlayback()),
+                                onRewind: () => unawaited(_seekReplayBy(const Duration(seconds: -10))),
+                                onForward: () => unawaited(_seekReplayBy(const Duration(seconds: 10))),
+                                onSeekStep: _replayScrub.remoteStep,
+                                onSeekCommit: () => unawaited(_replayScrub.commit()),
+                                onRate: () => unawaited(_pickReplayRate()),
                                 onQuality: () => unawaited(_pickQuality()),
-                                onLine: () => unawaited(_pickLine()),
+                                onEpisodes: _openEpisodes,
                                 onDanmaku: () {
                                   _touch();
                                   unawaited(setTvDanmakuVisible(ref.read(storeProvider).settings, visible: !danmakuOn));
                                 },
-                                onFollow: () => unawaited(_toggleFollow(followed: followed.data ?? false)),
-                                onList: _openPanel,
+                                onPickReplay: () => unawaited(_openReplayPicker()),
+                                onLeaveArchive: controller.canReturnToLive ? () => unawaited(_leaveArchive()) : null,
                                 onSettings: () => _openSettings(tab: TvRoomSettingsTab.tools),
-                                firstButton: _firstControl,
+                                onInteract: _touch,
+                                controlsFocus: _controlsFocus,
+                                firstButton: _replayPlayFocus,
                               );
-                            },
-                          ),
+                            }
+                            return StreamBuilder<bool>(
+                              stream: ref.read(storeProvider).follows.watchContains(controller.room),
+                              initialData: _followed,
+                              builder: (context, followed) {
+                                final isFollowed = followed.data ?? _followed;
+                                return TvRoomControls(
+                                  controller: controller,
+                                  followed: isFollowed,
+                                  danmakuOn: danmakuOn,
+                                  blocked: _blocked,
+                                  onRefresh: () {
+                                    _hide();
+                                    unawaited(
+                                      controller.stage == RoomStage.offline ? controller.load() : controller.retry(),
+                                    );
+                                  },
+                                  onQuality: () => unawaited(_pickQuality()),
+                                  onLine: () => unawaited(_pickLine()),
+                                  onDanmaku: () {
+                                    _touch();
+                                    unawaited(
+                                      setTvDanmakuVisible(ref.read(storeProvider).settings, visible: !danmakuOn),
+                                    );
+                                  },
+                                  onFollow: () => unawaited(_toggleFollow(followed: isFollowed)),
+                                  onReplay: supportsRoomArchives(controller.room)
+                                      ? () => unawaited(_openReplayPicker())
+                                      : null,
+                                  onList: _openPanel,
+                                  onSettings: () => _openSettings(tab: TvRoomSettingsTab.tools),
+                                  firstButton: _firstControl,
+                                  controlsFocus: _controlsFocus,
+                                );
+                              },
+                            );
+                          },
                         ),
                       ),
                     if (_panel)
@@ -1296,6 +1771,25 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
                         left: 0,
                         bottom: 0,
                         child: TvRoomList(rooms: _playlist, current: _index, onPick: switchTo),
+                      ),
+                    if (_episodesOpen)
+                      Positioned(
+                        top: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: ListenableBuilder(
+                          listenable: controller,
+                          builder: (context, _) => controller.isArchive
+                              ? TvReplayEpisodesPanel(
+                                  controller: controller,
+                                  onSelectPart: (part) => unawaited(_selectArchivePart(part)),
+                                  onSelectRecording: (item) => unawaited(_selectArchiveRecording(item)),
+                                  onPickReplay: () => unawaited(_openReplayPicker()),
+                                  onLeaveArchive: controller.canReturnToLive ? () => unawaited(_leaveArchive()) : null,
+                                  onClose: _hide,
+                                )
+                              : const SizedBox.shrink(),
+                        ),
                       ),
                     if (_chatOpen)
                       Positioned(
@@ -1318,35 +1812,52 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
                         bottom: 0,
                         child: ListenableBuilder(
                           listenable: controller,
-                          builder: (context, _) => TvRoomSettingsPanel(
-                            key: ValueKey('tv-room-settings-host-${_settingsTab.name}'),
-                            controller: controller,
-                            initialTab: _settingsTab,
-                            initialFocus: _settingsInitialFocus,
-                            onClose: _hide,
-                            onChatList: watchSetting(ref, Settings.danmakuListEnabled) ? _showChatList : null,
-                            chatFocus: _chatFocus,
-                            onSuperChat:
-                                watchSetting(ref, Settings.showFullscreenSuperChat) && controller.superChats.isNotEmpty
-                                ? _showSuperChats
-                                : null,
-                            onRefresh: () {
-                              _hide();
-                              unawaited(controller.load());
-                            },
-                            onGain: () => unawaited(_pickGain()),
-                            captureAction: _frameCapture,
-                            captureFocus: _captureFocus,
-                            onCaptureFrame: () => unawaited(_captureFrame()),
-                            onRoomQueue: () => unawaited(_showSavedQueue()),
-                            onRoomArea: RoomAreaVisit.canOpen(controller.room)
-                                ? () => unawaited(_showRoomArea())
-                                : null,
-                            onSleepTimer: () => unawaited(_showSleepTimer()),
-                            onLiveRewind: ref.read(storeProvider).settings.get(Settings.livePlayRewind)
-                                ? () => unawaited(_showLiveRewind())
-                                : null,
-                          ),
+                          builder: (context, _) {
+                            final isArchive = controller.isArchive;
+                            return TvRoomSettingsPanel(
+                              key: ValueKey('tv-room-settings-host-${_settingsTab.name}'),
+                              controller: controller,
+                              initialTab: _settingsTab,
+                              initialFocus: _settingsInitialFocus,
+                              followed: _followed,
+                              onFollow: _followTarget(controller) != null
+                                  ? () => unawaited(_toggleFollow(followed: _followed))
+                                  : null,
+                              onReplay: (isArchive || supportsRoomArchives(controller.room))
+                                  ? () => unawaited(_openReplayPicker())
+                                  : null,
+                              onLeaveArchive: isArchive && controller.canReturnToLive
+                                  ? () => unawaited(_leaveArchive())
+                                  : null,
+                              onClose: _hide,
+                              onChatList: !isArchive && watchSetting(ref, Settings.danmakuListEnabled)
+                                  ? _showChatList
+                                  : null,
+                              chatFocus: _chatFocus,
+                              onSuperChat:
+                                  !isArchive &&
+                                      watchSetting(ref, Settings.showFullscreenSuperChat) &&
+                                      controller.superChats.isNotEmpty
+                                  ? _showSuperChats
+                                  : null,
+                              onRefresh: () {
+                                _hide();
+                                unawaited(controller.load());
+                              },
+                              onGain: () => unawaited(_pickGain()),
+                              captureAction: _frameCapture,
+                              captureFocus: _captureFocus,
+                              onCaptureFrame: () => unawaited(_captureFrame()),
+                              onRoomQueue: !isArchive ? () => unawaited(_showSavedQueue()) : null,
+                              onRoomArea: !isArchive && RoomAreaVisit.canOpen(controller.room)
+                                  ? () => unawaited(_showRoomArea())
+                                  : null,
+                              onSleepTimer: () => unawaited(_showSleepTimer()),
+                              onLiveRewind: !isArchive && ref.read(storeProvider).settings.get(Settings.livePlayRewind)
+                                  ? () => unawaited(_showLiveRewind())
+                                  : null,
+                            );
+                          },
                         ),
                       ),
                   ],

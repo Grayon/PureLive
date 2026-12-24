@@ -83,7 +83,7 @@ abstract final class _PlayerSettings {
 
   /// Android TV native `SurfaceView` direct hardware overlay (`mediacodec_embed`
   /// on a dedicated underlay `SurfaceView` behind transparent `FlutterSurfaceView`).
-  static const tvNativeSurfaceView = BoolSetting('tvNativeSurfaceView', section: 'player', defaultValue: false);
+  static const tvNativeSurfaceView = BoolSetting('tvNativeSurfaceView', section: 'player', defaultValue: true);
 
   /// Custom mpv outputs.
   static const customPlayerOutput = BoolSetting('customPlayerOutput', section: 'player', defaultValue: false);

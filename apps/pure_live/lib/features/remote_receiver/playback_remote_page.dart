@@ -222,6 +222,7 @@ class _PlaybackRemotePageState extends ConsumerState<PlaybackRemotePage> {
     final state = _status?['state'];
     final fields = state is Map ? state : const <String, Object?>{};
     final available = fields['commands'] is List ? fields['commands'] as List : const <String>[];
+    final followed = fields['followed'] == true;
     final volume = fields['volume'];
     final selectedVolume = _dragVolume ?? (volume is num ? volume.toDouble().clamp(0.0, 1.0) : 0.5);
     final paired = _client?.paired ?? false;
@@ -501,7 +502,7 @@ class _PlaybackRemotePageState extends ConsumerState<PlaybackRemotePage> {
                         builder: (context, constraints) {
                           final wide = constraints.maxWidth >= 520;
                           final dpad = _buildDPad(context, available);
-                          final transport = _buildMediaTransport(context, available);
+                          final transport = _buildMediaTransport(context, available, followed: followed);
                           if (wide) {
                             return Row(
                               children: [
@@ -820,7 +821,7 @@ class _PlaybackRemotePageState extends ConsumerState<PlaybackRemotePage> {
   }
 
   /// Dedicated system navigation & media transport bar matching Sheet 10.
-  Widget _buildMediaTransport(BuildContext context, List<dynamic> available) {
+  Widget _buildMediaTransport(BuildContext context, List<dynamic> available, {required bool followed}) {
     bool can(String cmd) => !_busy && available.contains(cmd);
 
     Widget keyButton(String cmd, String label, {bool primary = false}) {
@@ -884,6 +885,7 @@ class _PlaybackRemotePageState extends ConsumerState<PlaybackRemotePage> {
           keyButton('fullscreen', i18n('fullscreen')),
           keyButton('danmaku', i18n('danmaku')),
           keyButton('mute', i18n('mute')),
+          keyButton('follow', i18n(followed ? 'followed' : 'follow'), primary: followed),
         ]),
       ],
     );

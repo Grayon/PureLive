@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
+import 'package:live_ui/live_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pure_live/features/live_play/logic/room_controller.dart';
 import 'package:pure_live/i18n/i18n.dart';
@@ -44,6 +45,10 @@ class TvRoomSettingsPanel extends StatefulWidget {
     required this.onClose,
     this.initialTab = TvRoomSettingsTab.danmaku,
     this.initialFocus,
+    this.followed = false,
+    this.onFollow,
+    this.onReplay,
+    this.onLeaveArchive,
     this.onRoomQueue,
     this.onSleepTimer,
     this.onLiveRewind,
@@ -71,6 +76,18 @@ class TvRoomSettingsPanel extends StatefulWidget {
 
   /// Optional focus target inside the panel body to restore immediately on open.
   final FocusNode? initialFocus;
+
+  /// Whether the current room is followed.
+  final bool followed;
+
+  /// Follows or unfollows the current room.
+  final VoidCallback? onFollow;
+
+  /// Opens the live replay catalog to browse or switch recordings.
+  final VoidCallback? onReplay;
+
+  /// Leaves archive playback and returns to the live room.
+  final VoidCallback? onLeaveArchive;
 
   /// Opens the saved queue using the TV's normal remote focus dialog.
   final VoidCallback? onRoomQueue;
@@ -144,16 +161,39 @@ class _TvRoomSettingsPanelState extends State<TvRoomSettingsPanel> {
     super.dispose();
   }
 
-  Widget _content() {
+  Widget _content(TvRoomSettingsTab tab) {
     final controller = widget.controller;
-    return switch (_tab) {
-      TvRoomSettingsTab.danmaku => TvDanmakuDrawerBody(controller: controller),
+    return switch (tab) {
+      TvRoomSettingsTab.danmaku => TvDanmakuDrawerBody(controller: controller, isVod: controller.isArchive),
       TvRoomSettingsTab.shield => const TvDanmakuBlockBody(),
       TvRoomSettingsTab.record => TvRecordDrawerBody(room: () => controller.room),
       TvRoomSettingsTab.tools => SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (controller.isArchive && controller.canReturnToLive && widget.onLeaveArchive != null)
+              TvOptionRow(
+                key: const ValueKey('tv-room-tools-return-live'),
+                icon: TvIcons.modeLive,
+                accent: true,
+                label: i18n('archive_return_live'),
+                onTap: widget.onLeaveArchive,
+              ),
+            if (controller.isArchive && widget.onReplay != null)
+              TvOptionRow(
+                key: const ValueKey('tv-room-tools-replay'),
+                icon: AppIcons.vodCatalog,
+                label: i18nOr('tv_replay_switch', i18nChinese ? '切换回放' : 'Switch replay'),
+                onTap: widget.onReplay,
+              ),
+            if (widget.onFollow != null)
+              TvOptionRow(
+                key: const ValueKey('tv-room-tools-follow'),
+                icon: widget.followed ? AppIcons.followedHeart : AppIcons.followHeart,
+                label: i18n(widget.followed ? 'followed' : 'follow'),
+                current: widget.followed,
+                onTap: widget.onFollow,
+              ),
             if (widget.onChatList != null)
               TvOptionRow(
                 key: const ValueKey('tv-room-chat-list'),
@@ -204,6 +244,13 @@ class _TvRoomSettingsPanelState extends State<TvRoomSettingsPanel> {
                 label: i18n('room_switch_saved'),
                 onTap: widget.onRoomQueue,
               ),
+            if (!controller.isArchive && widget.onReplay != null)
+              TvOptionRow(
+                key: const ValueKey('tv-room-tools-replay'),
+                icon: AppIcons.vodCatalog,
+                label: i18n('replay_title'),
+                onTap: widget.onReplay,
+              ),
             if (widget.onSleepTimer != null)
               TvOptionRow(
                 key: const ValueKey('tv-room-sleep-timer'),
@@ -228,7 +275,11 @@ class _TvRoomSettingsPanelState extends State<TvRoomSettingsPanel> {
   Widget build(BuildContext context) {
     final palette = TvTheme.of(context);
     final scale = TvScale.of(context);
+    final isArchive = widget.controller.isArchive;
     final hasTools =
+        widget.onFollow != null ||
+        widget.onReplay != null ||
+        (isArchive && widget.controller.canReturnToLive && widget.onLeaveArchive != null) ||
         widget.onRoomQueue != null ||
         widget.onSleepTimer != null ||
         widget.onLiveRewind != null ||
@@ -240,8 +291,9 @@ class _TvRoomSettingsPanelState extends State<TvRoomSettingsPanel> {
         widget.onCaptureFrame != null;
     final tabs = [
       for (final tab in TvRoomSettingsTab.values)
-        if (tab != TvRoomSettingsTab.tools || hasTools) tab,
+        if ((tab != TvRoomSettingsTab.tools || hasTools) && (tab != TvRoomSettingsTab.record || !isArchive)) tab,
     ];
+    final currentTab = tabs.contains(_tab) ? _tab : tabs.first;
     final drawerWidth = math.min(scale.px(TvRoomSettingsPanel.width), MediaQuery.sizeOf(context).width * 0.44);
     return Focus(
       canRequestFocus: false,
@@ -279,7 +331,7 @@ class _TvRoomSettingsPanelState extends State<TvRoomSettingsPanel> {
                 key: _tabs,
                 small: true,
                 tabs: [for (final tab in tabs) TvTab(id: tab.name, label: i18n(tab.labelKey))],
-                selected: tabs.indexOf(_tab),
+                selected: tabs.indexOf(currentTab),
                 onSelect: (index) => setState(() => _tab = tabs[index]),
                 onDown: () => tvFocusFirst(_bodyFocus),
               ),
@@ -291,7 +343,10 @@ class _TvRoomSettingsPanelState extends State<TvRoomSettingsPanel> {
                   skipTraversal: true,
                   child: Material(
                     type: MaterialType.transparency,
-                    child: KeyedSubtree(key: ValueKey('tv-room-settings-${_tab.name}'), child: _content()),
+                    child: KeyedSubtree(
+                      key: ValueKey('tv-room-settings-${currentTab.name}'),
+                      child: _content(currentTab),
+                    ),
                   ),
                 ),
               ),

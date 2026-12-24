@@ -135,11 +135,64 @@ Future<Map<String, Object?>> exportBackup(
   return data;
 }
 
+/// Thrown when local follows, tags, or annotations changed between
+/// [previewRestore] and committing the restore, preventing a stale preview
+/// from silently reviving or clobbering concurrent edits.
+final class RestoreStaleException implements Exception {
+  /// Creates the exception.
+  const new();
+
+  @override
+  String toString() => 'RestoreStaleException: local data changed since preview';
+}
+
+/// Computes a deterministic fingerprint of the local follows, tags, room-tag
+/// links, notes, and live-alert configuration so a restore can verify that
+/// local data has not changed since [previewRestore].
+Future<String> computeRestoreFingerprint(LiveStore store) async {
+  final follows = [for (final room in await store.follows.all()) room.identityKey];
+  final tags = [for (final tag in await store.tags.all()) '${tag.id}:${tag.name}'];
+  final assignments = await store.tags.assignments();
+  final sortedAssignments = [
+    for (final key in assignments.keys.toList()..sort()) [key, assignments[key]],
+  ];
+  final notes = [
+    for (final note in await store.roomTools.notes()) [note.key, note.updatedAt.millisecondsSinceEpoch],
+  ];
+  final alerts = [
+    store.settings.get(Settings.liveAlertEnabled),
+    store.settings.get(Settings.liveAlertTagIds),
+    store.settings.get(Settings.liveAlertRoomKeys),
+  ];
+  return jsonEncode([follows, tags, sortedAssignments, notes, alerts]);
+}
+
+/// Removes per-room live-alert entries whose rooms are no longer followed.
+/// When pruning drops the last explicit room alert and no alert tags remain,
+/// pauses [Settings.liveAlertEnabled] instead of reverting to alerting every
+/// followed room.
+Future<({int removed, bool paused})> pruneLiveAlertsForCurrentFollows(LiveStore store) async {
+  final currentKeys = store.settings.get(Settings.liveAlertRoomKeys);
+  if (currentKeys.isEmpty) return (removed: 0, paused: false);
+  final followed = {for (final room in await store.follows.all()) room.identityKey};
+  final kept = [
+    for (final key in currentKeys)
+      if (followed.contains(key)) key,
+  ];
+  final removed = currentKeys.length - kept.length;
+  if (removed == 0) return (removed: 0, paused: false);
+  final tags = store.settings.get(Settings.liveAlertTagIds);
+  final pause = kept.isEmpty && tags.isEmpty && store.settings.get(Settings.liveAlertEnabled);
+  await store.settings.setAll({Settings.liveAlertRoomKeys: kept, if (pause) Settings.liveAlertEnabled: false});
+  return (removed: removed, paused: pause);
+}
+
 /// Applies [json] for [scope]; a full restore also replaces the search
 /// words, the IPTV playlists and the multi-view's last arrangement when the
 /// file has them (3.x's files have none: they stay). Throws
-/// [FormatException] for a file that is not a backup and [StateError] when
-/// another restore runs.
+/// [FormatException] for a file that is not a backup, [RestoreStaleException]
+/// when [expectedFingerprint] no longer matches local state, and [StateError]
+/// when another restore runs.
 Future<void> restoreBackup(
   BackupService service,
   LiveStore store,
@@ -148,6 +201,8 @@ Future<void> restoreBackup(
   IptvLibrary? iptv,
   Set<SyncPart>? parts,
   RestoreMode mode = RestoreMode.merge,
+  String? expectedFingerprint,
+  bool clearAppExtras = true,
 }) async {
   final data = onlySyncParts(json, parts);
   // 合并 is a union ([mergeBackup]): the file's lists join the device's, its
@@ -155,11 +210,42 @@ Future<void> restoreBackup(
   // writes the file's ([BackupService.restoreAll]), so what the file does
   // not hold stays empty.
   if (mode == RestoreMode.merge) {
-    await mergeBackup(service, store, data, scope, iptv: iptv);
+    await mergeBackup(service, store, data, scope, iptv: iptv, expectedFingerprint: expectedFingerprint);
     return;
   }
   if (scope == BackupScope.follows) {
-    await service.restoreFollows(data);
+    await service.runExclusive(() async {
+      BackupService.checkVersion(data);
+      final version = data['backupVersion'];
+      if (version != null && (version is! int || version < 1)) throw const FormatException('Invalid backup version');
+      final favorite = version == null ? data : data['favorite'];
+      if (favorite is! Map) throw const FormatException('Invalid backup section: favorite');
+      if (!favorite.containsKey('favoriteRooms') && !favorite.containsKey('favoriteAreas')) {
+        throw const FormatException('No favorite lists in backup');
+      }
+      final snapshot = LegacySnapshot.fromBackup({
+        'backupVersion': 3,
+        'favorite': {
+          if (favorite.containsKey('favoriteRooms')) 'favoriteRooms': favorite['favoriteRooms'],
+          if (favorite.containsKey('favoriteAreas')) 'favoriteAreas': favorite['favoriteAreas'],
+        },
+      });
+      Map<String, Object?>? listMetadata;
+      if (snapshot.follows != null && data.containsKey(RoomListPreferencesStore.backupSection)) {
+        final raw = data[RoomListPreferencesStore.backupSection];
+        if (raw is! Map) throw const FormatException('Invalid follow metadata');
+        listMetadata = RoomListPreferencesStore.inBackup({
+          RoomListPreferencesStore.backupSection: {'version': raw['version'], 'followAddedAt': raw['followAddedAt']},
+        });
+      }
+      if (expectedFingerprint != null && await computeRestoreFingerprint(store) != expectedFingerprint) {
+        throw const RestoreStaleException();
+      }
+      if (snapshot.follows case final rooms?) await store.follows.replaceAll(rooms);
+      if (snapshot.followAreas case final areas?) await store.followAreas.replaceAll(areas);
+      if (listMetadata != null) await store.roomListPreferences.restore(listMetadata);
+      if (snapshot.follows != null) await pruneLiveAlertsForCurrentFollows(store);
+    });
     return;
   }
   final settings = parts == null || parts.contains(SyncPart.settings);
@@ -174,8 +260,16 @@ Future<void> restoreBackup(
   // was.
   await service.restoreAll(
     data,
-    clear: () => clearRestoredParts(store, parts: parts, json: data, iptv: iptv),
+    clear: () async {
+      if (expectedFingerprint != null && await computeRestoreFingerprint(store) != expectedFingerprint) {
+        throw const RestoreStaleException();
+      }
+      await clearRestoredParts(store, parts: parts, json: data, iptv: iptv, clearAppExtras: clearAppExtras);
+    },
     after: () async {
+      if (parts == null || parts.contains(SyncPart.follows)) {
+        await pruneLiveAlertsForCurrentFollows(store);
+      }
       if (!settings) return;
       if (words != null) await store.meta.set(SearchHistory.key, jsonEncode(words));
       if (library != null) await restoreIptvLibrary(iptv ?? StoreIptvLibrary(store), library);
@@ -187,15 +281,18 @@ Future<void> restoreBackup(
 /// Empties the parts a 覆盖 restore takes from [json] before it writes
 /// them: the preferences go back to their defaults, the lists are emptied,
 /// the sign-ins and the local history go, and the pieces the file does not
-/// carry (search words, the multi-view, the IPTV playlists) go too. [parts]
-/// is the preview's ticks (null: every part). The accounts' remembered
-/// roster is not wiped, only the current cookies: a file without the
-/// accounts signs this device out, it does not forget who was remembered.
+/// carry (search words, the multi-view, the IPTV playlists) go too unless
+/// [clearAppExtras] is false (used by LAN sync, which never transfers those
+/// app-only sections). [parts] is the preview's ticks (null: every part).
+/// The accounts' remembered roster is not wiped, only the current cookies:
+/// a file without the accounts signs this device out, it does not forget who
+/// was remembered.
 Future<void> clearRestoredParts(
   LiveStore store, {
   Set<SyncPart>? parts,
   Map<String, Object?>? json,
   IptvLibrary? iptv,
+  bool clearAppExtras = true,
 }) async {
   bool on(SyncPart part) => parts == null || parts.contains(part);
   final file = json;
@@ -206,8 +303,12 @@ Future<void> clearRestoredParts(
       await store.settings.resetAll();
       await store.roomListPreferences.resetPreferences();
     }
-    if (file == null || searchWordsIn(file) == null) await store.meta.set(SearchHistory.key, '[]');
-    if (file == null || multiviewSessionIn(file) == null) await store.meta.set(multiviewSessionKey, null);
+    if (clearAppExtras && (file == null || searchWordsIn(file) == null)) {
+      await store.meta.set(SearchHistory.key, '[]');
+    }
+    if (clearAppExtras && (file == null || multiviewSessionIn(file) == null)) {
+      await store.meta.set(multiviewSessionKey, null);
+    }
   }
   if (on(SyncPart.follows)) await store.follows.replaceAll(const []);
   if (on(SyncPart.areas)) await store.followAreas.replaceAll(const []);
@@ -237,7 +338,7 @@ Future<void> clearRestoredParts(
   if (on(SyncPart.markedUsers) && (file == null || file.containsKey(RoomToolsStore.usersSection))) {
     await store.roomTools.replaceMarkedUsers(const []);
   }
-  if (on(SyncPart.settings) && (file == null || iptvBackupIn(file) == null)) {
+  if (clearAppExtras && on(SyncPart.settings) && (file == null || iptvBackupIn(file) == null)) {
     final library = iptv ?? StoreIptvLibrary(store);
     for (final playlist in await library.playlists()) {
       if (!playlist.isHot) await library.deletePlaylist(playlist);
@@ -453,6 +554,9 @@ final class RestorePreview {
     this.settingsChanged = 0,
     this.accounts = 0,
     this.skipped = 0,
+    this.fingerprint,
+    this.liveAlertImpact = (removed: 0, pauses: false),
+    this.preservesLiveAlertsOnMerge = false,
   });
 
   /// What the restore applies (a follows-only file always restores follows).
@@ -486,6 +590,17 @@ final class RestorePreview {
   /// Entries that could not be read and are left out.
   final int skipped;
 
+  /// Snapshot fingerprint captured during [previewRestore], verified before
+  /// committing to prevent stale previews from reviving or clobbering edits.
+  final String? fingerprint;
+
+  /// Per-room live-alert pruning impact when replacing follows.
+  final ({int removed, bool pauses}) liveAlertImpact;
+
+  /// Whether merging settings will preserve/union this device's existing live
+  /// alert configuration rather than overwriting it.
+  final bool preservesLiveAlertsOnMerge;
+
   /// Whether anything would change under [mode].
   bool changesIn(RestoreMode mode) =>
       settingsChanged > 0 || accounts > 0 || parts.any((part) => !part.unchangedIn(mode));
@@ -506,6 +621,7 @@ Future<RestorePreview> previewRestore(
 }) async {
   BackupService.checkVersion(json);
   final snapshot = LegacySnapshot.fromBackup(json);
+  final fingerprint = await computeRestoreFingerprint(store);
   final version = switch (json['backupVersion']) {
     final num value => value.toInt(),
     _ => null,
@@ -515,8 +631,25 @@ Future<RestorePreview> previewRestore(
   final parts = <RestorePart>[];
   final kept = <RestorePartKind>[];
 
+  var liveAlertImpact = (removed: 0, pauses: false);
   if (snapshot.follows case final rooms?) {
     parts.add(RestorePart.compare(RestorePartKind.follows, await store.follows.all(), rooms, (r) => r.identityKey));
+    final currentAlerts = store.settings.get(Settings.liveAlertRoomKeys);
+    if (currentAlerts.isNotEmpty) {
+      final incomingKeys = {for (final room in rooms) room.identityKey};
+      final keptAlerts = [
+        for (final key in currentAlerts)
+          if (incomingKeys.contains(key)) key,
+      ];
+      final removed = currentAlerts.length - keptAlerts.length;
+      if (removed > 0) {
+        final tags = store.settings.get(Settings.liveAlertTagIds);
+        liveAlertImpact = (
+          removed: removed,
+          pauses: keptAlerts.isEmpty && tags.isEmpty && store.settings.get(Settings.liveAlertEnabled),
+        );
+      }
+    }
   } else {
     kept.add(RestorePartKind.follows);
   }
@@ -535,6 +668,8 @@ Future<RestorePreview> previewRestore(
       kept: const [],
       contents: contentsOf(json),
       skipped: snapshot.skipped.length,
+      fingerprint: fingerprint,
+      liveAlertImpact: liveAlertImpact,
     );
   }
 
@@ -693,11 +828,20 @@ Future<RestorePreview> previewRestore(
     kept.add(RestorePartKind.multiview);
   }
 
+  const alertKeys = {Settings.liveAlertEnabled, Settings.liveAlertTagIds, Settings.liveAlertRoomKeys};
   var changed = 0;
+  var alertsDiffer = false;
   for (final MapEntry(key: setting, :value) in snapshot.settings.entries) {
     final now = store.settings.get(setting);
-    if (jsonEncode(setting.encode(now)) != jsonEncode(setting.encode(value))) changed++;
+    if (jsonEncode(setting.encode(now)) != jsonEncode(setting.encode(value))) {
+      changed++;
+      if (alertKeys.contains(setting)) alertsDiffer = true;
+    }
   }
+  final hasLocalAlerts =
+      store.settings.isSet(Settings.liveAlertEnabled) ||
+      store.settings.get(Settings.liveAlertTagIds).isNotEmpty ||
+      store.settings.get(Settings.liveAlertRoomKeys).isNotEmpty;
   final accounts = accountEntriesIn(snapshot);
   return RestorePreview(
     scope: effective,
@@ -710,6 +854,9 @@ Future<RestorePreview> previewRestore(
     settingsChanged: changed,
     accounts: accounts,
     skipped: snapshot.skipped.length,
+    fingerprint: fingerprint,
+    liveAlertImpact: liveAlertImpact,
+    preservesLiveAlertsOnMerge: hasLocalAlerts && alertsDiffer,
   );
 }
 

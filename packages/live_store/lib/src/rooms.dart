@@ -131,6 +131,40 @@ final class FollowStore {
     await _pruneAdded({for (final room in after) room.identityKey});
   });
 
+  /// Merges [incoming] into the followed rooms in one transaction: existing
+  /// rooms keep their order, empty fields on existing rooms are backfilled from
+  /// matching incoming entries via [fillEmptyFields], and novel valid rooms
+  /// are appended at the end in incoming order. Existing `follow.addedAt`
+  /// timestamps are preserved. Returns how many novel rooms were added.
+  Future<int> mergeAll(Iterable<LiveRoom> incoming) => _db.write(_membershipTables, () async {
+    final uniqueIncoming = uniqueRooms(incoming);
+    if (uniqueIncoming.isEmpty) return 0;
+    final current = await all();
+    final indexByKey = {for (var i = 0; i < current.length; i++) current[i].identityKey: i};
+    final updated = List.of(current);
+    var changed = false;
+    var added = 0;
+    for (final room in uniqueIncoming) {
+      final index = indexByKey[room.identityKey];
+      if (index != null) {
+        final enriched = fillEmptyFields(updated[index], room);
+        if (_encodeRoom(enriched) != _encodeRoom(updated[index])) {
+          updated[index] = enriched;
+          changed = true;
+        }
+      } else {
+        indexByKey[room.identityKey] = updated.length;
+        updated.add(room);
+        changed = true;
+        added++;
+      }
+    }
+    if (!changed) return 0;
+    await _db.run('DELETE FROM follows');
+    await _insertAll(updated);
+    return added;
+  });
+
   /// Rewrites the list through [update] in one transaction (3.x
   /// `mutateRoomsDurably`); false when nothing changed.
   Future<bool> mutate(List<LiveRoom> Function(List<LiveRoom> current) update) => _db.write(_membershipTables, () async {

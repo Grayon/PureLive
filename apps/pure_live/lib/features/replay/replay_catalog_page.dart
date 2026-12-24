@@ -494,15 +494,23 @@ class _ReplayCatalogPageState extends ConsumerState<ReplayCatalogPage> {
     _scheduleLoad();
   }
 
-  Future<void> _pickCollection(BuildContext anchor) async {
+  Future<void> _pickCollection(BuildContext anchor, {required bool tv}) async {
     if (_busy || _collections.length <= 1) return;
     final currentIndex = _collections.indexWhere((c) => c.key == _collection?.key);
-    final picked = await showSmallMenu(
-      anchor,
-      entries: [for (final c in _collections) c.name],
-      current: currentIndex < 0 ? 0 : currentIndex,
-      semanticLabel: i18n('replay_collection'),
-    );
+    final selectedIndex = currentIndex < 0 ? 0 : currentIndex;
+    final picked = tv
+        ? await showTvChoice<int>(
+            context,
+            title: i18n('replay_collection'),
+            current: selectedIndex,
+            options: [for (final (index, c) in _collections.indexed) TvChoice(value: index, label: c.name)],
+          )
+        : await showSmallMenu(
+            anchor,
+            entries: [for (final c in _collections) c.name],
+            current: selectedIndex,
+            semanticLabel: i18n('replay_collection'),
+          );
     if (!mounted || picked == null) return;
     final next = _collections[picked];
     if (next.key == _collection?.key) return;
@@ -525,18 +533,32 @@ class _ReplayCatalogPageState extends ConsumerState<ReplayCatalogPage> {
     unawaited(_load());
   }
 
-  Future<void> _pickDates(BuildContext anchor) async {
+  Future<void> _pickDates(BuildContext anchor, {required bool tv}) async {
     final options = replayDatePresetLabels.keys.toList();
-    final index = await showSmallMenu(
-      anchor,
-      entries: [for (final id in options) i18n(replayDatePresetLabels[id]!)],
-      current: options.indexOf(_datePreset),
-      semanticLabel: i18n('replay_date_range'),
-    );
-    final selected = index == null ? null : options[index];
+    final String? selected;
+    if (tv) {
+      selected = await showTvChoice<String>(
+        context,
+        title: i18n('replay_date_range'),
+        current: _datePreset,
+        options: [
+          for (final id in options)
+            if (id != 'custom') TvChoice(value: id, label: i18n(replayDatePresetLabels[id]!)),
+        ],
+      );
+    } else {
+      final index = await showSmallMenu(
+        anchor,
+        entries: [for (final id in options) i18n(replayDatePresetLabels[id]!)],
+        current: options.indexOf(_datePreset),
+        semanticLabel: i18n('replay_date_range'),
+      );
+      selected = index == null ? null : options[index];
+    }
     if (!mounted || selected == null) return;
+    final choice = selected;
     ReplayCatalogQuery query;
-    if (selected == 'custom') {
+    if (choice == 'custom') {
       final range = await showDateRangePicker(
         context: context,
         firstDate: DateTime(2000),
@@ -548,12 +570,12 @@ class _ReplayCatalogPageState extends ConsumerState<ReplayCatalogPage> {
       if (!mounted || range == null) return;
       query = ReplayCatalogQuery(keyword: _keyword.text, from: range.start, through: range.end);
     } else {
-      query = _query.preset(selected, DateTime.now());
+      query = _query.preset(choice, DateTime.now());
     }
     _cancelScan();
     setState(() {
       _query = query;
-      _datePreset = selected;
+      _datePreset = choice;
     });
     _scheduleLoad();
   }
@@ -898,7 +920,7 @@ class _ReplayCatalogPageState extends ConsumerState<ReplayCatalogPage> {
                       showCheckmark: false,
                       selected: true,
                       label: '${i18n('replay_collection')}: ${_collection?.name ?? ''}',
-                      onSelected: _busy ? null : () => unawaited(_pickCollection(anchor)),
+                      onSelected: _busy ? null : () => unawaited(_pickCollection(anchor, tv: tv)),
                     ),
                   ),
                 ),
@@ -956,7 +978,7 @@ class _ReplayCatalogPageState extends ConsumerState<ReplayCatalogPage> {
                         showCheckmark: false,
                         selected: _datePreset != 'all',
                         label: _dateLabel,
-                        onSelected: () => unawaited(_pickDates(anchor)),
+                        onSelected: () => unawaited(_pickDates(anchor, tv: tv)),
                       ),
                     ),
                     Text(
@@ -1002,7 +1024,7 @@ class _ReplayCatalogPageState extends ConsumerState<ReplayCatalogPage> {
                         showCheckmark: false,
                         selected: _datePreset != 'all',
                         label: _dateLabel,
-                        onSelected: () => unawaited(_pickDates(anchor)),
+                        onSelected: () => unawaited(_pickDates(anchor, tv: tv)),
                       ),
                     ),
                     const SizedBox(width: AppSpacing.xs),
@@ -1053,7 +1075,7 @@ class _ReplayCatalogPageState extends ConsumerState<ReplayCatalogPage> {
                         showCheckmark: false,
                         selected: _datePreset != 'all',
                         label: _dateLabel,
-                        onSelected: () => unawaited(_pickDates(anchor)),
+                        onSelected: () => unawaited(_pickDates(anchor, tv: tv)),
                       ),
                     ),
                     Text(

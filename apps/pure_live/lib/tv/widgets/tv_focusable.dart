@@ -226,35 +226,46 @@ class _TvFocusableState extends State<TvFocusable> {
     final target = _focused ? (_pressed ? zoom * tvPressScale : zoom) : (_pressed ? tvPressScale : 1.0);
     final ringOn = _focused && widget.ring;
     final content = widget.builder(context, _focused);
-    return Focus(
-      focusNode: _node,
-      autofocus: widget.autofocus,
-      canRequestFocus: widget.enabled,
-      skipTraversal: !widget.enabled,
-      onKeyEvent: _onKey,
-      onFocusChange: _focusChanged,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap == null || !widget.enabled ? null : _tap,
-        onLongPress: widget.onLongPress == null || !widget.enabled ? null : _longPress,
-        onSecondaryTap: widget.onLongPress == null || !widget.enabled ? null : _longPress,
-        child: AnimatedScale(
-          scale: target,
-          duration: _focused ? tvFocusDuration : Duration.zero,
-          curve: Curves.easeOutCubic,
-          child: DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: ringOn
-                ? BoxDecoration(
-                    borderRadius: BorderRadius.circular(scale.px(widget.radius)),
-                    border: Border.all(
-                      color: palette.focusRing,
-                      width: scale.px(tvFocusRingWidth),
-                      strokeAlign: widget.zoom ? BorderSide.strokeAlignOutside : BorderSide.strokeAlignInside,
-                    ),
-                  )
-                : const BoxDecoration(),
-            child: content,
+    return Actions(
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            if (!widget.enabled || widget.onTap == null) return null;
+            _tap();
+            return null;
+          },
+        ),
+      },
+      child: Focus(
+        focusNode: _node,
+        autofocus: widget.autofocus,
+        canRequestFocus: widget.enabled,
+        skipTraversal: !widget.enabled,
+        onKeyEvent: _onKey,
+        onFocusChange: _focusChanged,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap == null || !widget.enabled ? null : _tap,
+          onLongPress: widget.onLongPress == null || !widget.enabled ? null : _longPress,
+          onSecondaryTap: widget.onLongPress == null || !widget.enabled ? null : _longPress,
+          child: AnimatedScale(
+            scale: target,
+            duration: _focused ? tvFocusDuration : Duration.zero,
+            curve: Curves.easeOutCubic,
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: ringOn
+                  ? BoxDecoration(
+                      borderRadius: BorderRadius.circular(scale.px(widget.radius)),
+                      border: Border.all(
+                        color: palette.focusRing,
+                        width: scale.px(tvFocusRingWidth),
+                        strokeAlign: widget.zoom ? BorderSide.strokeAlignOutside : BorderSide.strokeAlignInside,
+                      ),
+                    )
+                  : const BoxDecoration(),
+              child: content,
+            ),
           ),
         ),
       ),
