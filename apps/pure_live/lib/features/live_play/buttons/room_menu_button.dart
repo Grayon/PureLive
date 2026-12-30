@@ -15,6 +15,7 @@ import 'package:pure_live/features/live_play/dialogs/external_player_dialog.dart
 import 'package:pure_live/features/live_play/dialogs/playback_info_panel.dart';
 import 'package:pure_live/features/live_play/dialogs/player_dialogs.dart';
 import 'package:pure_live/features/live_play/dialogs/room_dialogs.dart';
+import 'package:pure_live/features/live_play/dialogs/room_proxy_sheet.dart';
 import 'package:pure_live/features/live_play/dialogs/stream_dialogs.dart';
 import 'package:pure_live/features/live_play/layout/room_panel.dart';
 import 'package:pure_live/features/live_play/logic/external_player_handoff.dart';
@@ -30,6 +31,7 @@ import 'package:pure_live/shared/rooms/archive_navigation.dart';
 import 'package:pure_live/shared/rooms/room_menu.dart';
 import 'package:pure_live/shared/rooms/room_texts.dart';
 import 'package:pure_live/shared/rooms/share_code.dart';
+import 'package:pure_live/shared/translate/translation_control_sheet.dart';
 
 /// Where "open in the app" goes: the official page, and on Android the
 /// platform's own app when it has a link for it (3.x `RoomExternalOpener`).
@@ -166,6 +168,12 @@ enum RoomMenuEntry {
   /// Open 3-Tab Danmaku Settings when the gear is hidden from Portrait-FS bar.
   danmakuSettings,
 
+  /// Open live real-time caption & translation control sheet.
+  liveTranslation,
+
+  /// Open live-room direct VPN / proxy adjustment sheet.
+  proxy,
+
   /// Enter floating mini-window / PiP when hidden from mobile Landscape-FS bar.
   pip,
 
@@ -238,6 +246,7 @@ List<List<RoomMenuEntry>> roomMenuGroups({
   bool audioOnly = false,
   bool refresh = false,
   bool danmakuSettings = false,
+  bool liveTranslation = false,
   bool pip = false,
   Set<RoomMenuEntry> onBars = const {},
 }) => [
@@ -253,6 +262,7 @@ List<List<RoomMenuEntry>> roomMenuGroups({
     [
       RoomMenuEntry.switchRoom,
       if (danmakuSettings) RoomMenuEntry.danmakuSettings,
+      if (liveTranslation) RoomMenuEntry.liveTranslation,
       if (record) RoomMenuEntry.record,
       if (huya || replay) RoomMenuEntry.replayArchive,
       RoomMenuEntry.captureFrame,
@@ -293,6 +303,8 @@ int roomMenuGroupOf(RoomMenuEntry entry) => switch (entry) {
   RoomMenuEntry.volume ||
   RoomMenuEntry.timer => 0,
   RoomMenuEntry.danmakuSettings ||
+  RoomMenuEntry.liveTranslation ||
+  RoomMenuEntry.proxy ||
   RoomMenuEntry.record ||
   RoomMenuEntry.captureFrame ||
   RoomMenuEntry.switchRoom ||
@@ -323,6 +335,8 @@ typedef RoomMenuItem = ({RoomMenuEntry entry, IconData icon, String label, Strin
 /// Whether [entry] opens a panel of its own in the room.
 bool roomMenuOpensPanel(RoomMenuEntry entry) => switch (entry) {
   RoomMenuEntry.danmakuSettings ||
+  RoomMenuEntry.liveTranslation ||
+  RoomMenuEntry.proxy ||
   RoomMenuEntry.record ||
   RoomMenuEntry.switchRoom ||
   RoomMenuEntry.timer ||
@@ -332,6 +346,7 @@ bool roomMenuOpensPanel(RoomMenuEntry entry) => switch (entry) {
   RoomMenuEntry.playbackInfo ||
   RoomMenuEntry.localInteraction => true,
   RoomMenuEntry.captureFrame ||
+  RoomMenuEntry.liveTranslation ||
   RoomMenuEntry.localPlayer ||
   RoomMenuEntry.orientation ||
   RoomMenuEntry.audioOnly ||
@@ -348,6 +363,7 @@ bool roomMenuOpensPanel(RoomMenuEntry entry) => switch (entry) {
 /// should display a trailing `>` disclosure chevron (RM-042).
 bool roomMenuShowsChevron(RoomMenuEntry entry) =>
     roomMenuOpensPanel(entry) ||
+    entry == RoomMenuEntry.liveTranslation ||
     entry == RoomMenuEntry.replayArchive ||
     entry == RoomMenuEntry.localPlayer ||
     entry == RoomMenuEntry.external ||
@@ -366,6 +382,7 @@ List<List<RoomMenuItem>> roomMenuItems(
   bool audioOnly = false,
   bool refresh = false,
   bool danmakuSettings = false,
+  bool liveTranslation = true,
   bool pip = false,
   RoomOrientationChoice? orientation,
 }) {
@@ -391,6 +408,8 @@ List<List<RoomMenuItem>> roomMenuItems(
       ),
       RoomMenuEntry.refresh => (AppIcons.refresh, i18n('live_play_refresh_room'), null),
       RoomMenuEntry.danmakuSettings => (AppIcons.settingsDanmakuStyle, i18n('danmaku_settings'), null),
+      RoomMenuEntry.liveTranslation => (AppIcons.localOverlay, '实时字幕与翻译', null),
+      RoomMenuEntry.proxy => (AppIcons.settingsAppProxy, '代理 / VPN 调节', null),
       RoomMenuEntry.pip => (AppIcons.floatWindow, i18n('float_window_play'), null),
       RoomMenuEntry.replayArchive => (AppIcons.vodCatalog, i18n('replay_title'), null),
       RoomMenuEntry.switchRoom => (AppIcons.switchRoom, i18n('switch_live_room'), null),
@@ -450,6 +469,7 @@ List<List<RoomMenuItem>> roomMenuItems(
       audioOnly: audioOnly,
       refresh: refresh,
       danmakuSettings: danmakuSettings,
+      liveTranslation: liveTranslation,
       pip: pip,
       localPlayer: externalPlayerSupported(defaultTargetPlatform),
     ))
@@ -554,6 +574,14 @@ class RoomMenuButton extends ConsumerWidget {
         unawaited(controller.load());
       case RoomMenuEntry.danmakuSettings:
         showRoomDanmakuSettings(context, controller);
+      case RoomMenuEntry.liveTranslation:
+        await showTranslationControlSheet(context);
+      case RoomMenuEntry.proxy:
+        await showLiveRoomProxySheet(
+          context,
+          site: controller.site.id,
+          onReconnect: () => unawaited(controller.retry()),
+        );
       case RoomMenuEntry.pip:
         if (onPip != null) {
           onPip();

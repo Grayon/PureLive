@@ -1,12 +1,14 @@
-# 不接受空白 issue：所有反馈都走下面的表单，见 CONTRIBUTING.md。
-blank_issues_enabled: false
+blank_issues_enabled: true
 contact_links:
-  - name: 下载最新版本 / Latest release
-    url: https://github.com/wzgrx/PureLive/releases/latest
-    about: 提交前先更新到最新版本，很多问题已经修好了。Please update first.
-  - name: 功能说明和常见问题 / Features and FAQ
-    url: https://github.com/wzgrx/PureLive#功能详解
-    about: 先看看功能是不是已经有了、在哪里设置。
-  - name: 安全漏洞（不要公开提交）/ Security vulnerability
+  - name: 社区讨论与问答 / Community Discussions
+    url: https://github.com/wzgrx/PureLive/discussions
+    about: 使用交流、使用技巧分享、开放性话题探讨。
+  - name: 最新版本下载 / Latest Releases
+    url: https://github.com/wzgrx/PureLive/releases
+    about: 查看最新版更新说明并下载 Android / Windows / Linux / macOS / iOS 安装包。
+  - name: 贡献指南与维护方针 / Contributing & Maintenance Policy
+    url: https://github.com/wzgrx/PureLive/blob/master/CONTRIBUTING.md
+    about: 全面开放功能需求、Bug 反馈与 PR 贡献（欢迎人类及 DeepSeek 等任意 AI 协助）。
+  - name: 安全漏洞私下报告 / Report a Security Vulnerability
     url: https://github.com/wzgrx/PureLive/security/advisories/new
-    about: Cookie 泄露、更新通道被劫持这类问题请私下报告，见 SECURITY.md。
+    about: Cookie 泄露、密钥外泄、更新劫持等安全问题请私下提交，详见 SECURITY.md。

@@ -6,7 +6,7 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Release signing (docs/Y-发布和运营/Y01-版本签名和发布). key.properties and the keystore never
+// Release signing (docs/guides/RELEASE_PROCESS.md). key.properties and the keystore never
 // enter Git; without them a release build is signed with the debug key.
 val keystorePropertiesFile = rootProject.file("key.properties")
 val keystoreProperties = Properties().apply {
@@ -19,7 +19,8 @@ val hasReleaseSigning = listOf("keyAlias", "keyPassword", "storePassword").all {
     !keystoreProperties.getProperty(it).isNullOrBlank()
 } && releaseStoreFile?.isFile == true
 val requireReleaseSigning =
-    providers.gradleProperty("pureLive.requireReleaseSigning").orNull.toBoolean()
+    providers.gradleProperty("pureLive.requireReleaseSigning").orNull.toBoolean() ||
+        System.getenv("PURELIVE_REQUIRE_RELEASE_SIGNING").equals("true", ignoreCase = true)
 if (requireReleaseSigning && !hasReleaseSigning) {
     throw GradleException("Release signing is required but android/key.properties is incomplete.")
 }
@@ -109,6 +110,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     // Match the existing WebView plugin; isolate visitor storage with MULTI_PROFILE.
     implementation("androidx.webkit:webkit:1.18.0")
+    // On-device offline neural translation (models downloaded on demand; 0 bundled language weights; models downloaded on demand).
+    implementation("com.google.mlkit:translate:17.0.3")
 }
 
 // Flutter's build tasks use Project at execution time; keep them out of the

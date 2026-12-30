@@ -561,6 +561,12 @@ abstract final class Settings {
   /// Danmaku in PiP.
   static const BoolSetting enablePipDanmaku = _DanmakuSettings.enablePipDanmaku;
 
+  /// Translated danmaku in PiP / mini windows when live translation is enabled.
+  static const BoolSetting enablePipDanmakuTranslate = _DanmakuSettings.enablePipDanmakuTranslate;
+
+  /// Compact speech captions in PiP / mini windows when live translation is enabled.
+  static const BoolSetting enablePipCaptions = _DanmakuSettings.enablePipCaptions;
+
   /// PiP danmaku scaling.
   static const BoolSetting pipDanmakuAutoScale = _DanmakuSettings.pipDanmakuAutoScale;
 
@@ -804,6 +810,42 @@ abstract final class Settings {
 
   /// App proxy port; outside 1..65535 reads 7897 (as [proxyPort]).
   static const IntSetting appProxyPort = _SourcesWindowSettings.appProxyPort;
+
+  /// Global proxy routing mode (`manual`, `subscription`, `localBridge`).
+  static const StringSetting proxyRoutingMode = _SourcesWindowSettings.proxyRoutingMode;
+
+  /// Scoring preference for subscription nodes.
+  static const StringSetting proxySelectionStrategy = _SourcesWindowSettings.proxySelectionStrategy;
+
+  /// Automatically select a healthy proxy on room entry.
+  static const BoolSetting proxyAutoSelectBest = _SourcesWindowSettings.proxyAutoSelectBest;
+
+  /// Ordered quick tools for the room chat header.
+  static const StringSetting roomChatHeaderQuickTools = _SourcesWindowSettings.roomChatHeaderQuickTools;
+
+  /// Non-secret metadata list of imported proxy subscriptions (JSON).
+  static const StringSetting proxySubscriptionsJson = _SourcesWindowSettings.proxySubscriptionsJson;
+
+  /// Non-secret metadata list of parsed proxy nodes (JSON; credentials stripped).
+  static const StringSetting proxyNodesMetaJson = _SourcesWindowSettings.proxyNodesMetaJson;
+
+  /// Per-platform proxy split-routing rules (JSON).
+  static const StringSetting proxySiteRulesJson = _SourcesWindowSettings.proxySiteRulesJson;
+
+  /// Local Clash / Mihomo / sing-box External Controller API base URL.
+  static const StringSetting proxyClashApiUrl = _SourcesWindowSettings.proxyClashApiUrl;
+
+  /// Active Clash selector group name for auto node switching.
+  static const StringSetting proxyClashGroup = _SourcesWindowSettings.proxyClashGroup;
+
+  /// Local loopback HTTP proxy port exposed by v2rayNG / Clash / sing-box.
+  static const IntSetting proxyLocalRelayPort = _SourcesWindowSettings.proxyLocalRelayPort;
+
+  /// Opt-in flag routing Live Translation AI requests through the smart proxy.
+  static const BoolSetting proxyRouteTranslation = _SourcesWindowSettings.proxyRouteTranslation;
+
+  /// Whether to show the compact live VPN latency badge inside the live room header.
+  static const BoolSetting proxyShowRoomBadge = _SourcesWindowSettings.proxyShowRoomBadge;
 
   // ---- window, exit, startup (window_size_controller.dart, exit_settings_controller.dart, startup_controller.dart) ----
   /// Restore the main window's last normal bounds and maximized state.

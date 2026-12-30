@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/Y-发布和运营/Y03-发布说明和README/readme/banner.jpg" alt="纯粹直播 Pure Live" width="100%">
+  <img src="docs/media/banner.jpg" alt="纯粹直播 Pure Live" width="100%">
 </p>
 
 <h1 align="center">纯粹直播 Pure Live</h1>
@@ -7,116 +7,43 @@
 <p align="center"><b>简体中文</b> · <a href="README.en.md">English</a></p>
 
 <p align="center">
-  一个应用看遍 34 个直播平台和网络电视。<br>
-  弹幕、录制、多画面、小窗和后台播放，不用注册，没有广告，开源免费。
+  一个应用看遍 34 个海内外直播平台和网络电视。<br>
+  弹幕、本机离线实时翻译、内置代理订阅选优、录制、多画面、小窗和后台播放，不用注册，没有广告，开源免费。
 </p>
 
 <p align="center">
-  <a href="https://github.com/wzgrx/PureLive/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/wzgrx/PureLive?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=2e6fe0"></a>
+  <a href="https://github.com/wzgrx/PureLive/releases"><img alt="最新版本" src="https://img.shields.io/github/v/release/wzgrx/PureLive?include_prereleases&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=2e6fe0"></a>
   <a href="https://github.com/wzgrx/PureLive/releases"><img alt="下载次数" src="https://img.shields.io/github/downloads/wzgrx/PureLive/total?label=%E4%B8%8B%E8%BD%BD&color=2e6fe0"></a>
   <a href="LICENSE"><img alt="许可证" src="https://img.shields.io/github/license/wzgrx/PureLive?label=%E8%AE%B8%E5%8F%AF%E8%AF%81&color=555"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/wzgrx/PureLive/releases/tag/v5.8.0+5152"><b>下载 5.8.0（构建 5152）</b></a>
-  &nbsp;·&nbsp; <a href="docs/Y-发布和运营/Y03-发布说明和README/releases/5.8.0.md">更新说明</a>
-  &nbsp;·&nbsp; <a href="#功能详解">功能</a>
+  <a href="https://github.com/wzgrx/PureLive/releases/latest"><b>下载 6.1.1 正式版</b></a>
+  &nbsp;·&nbsp; <a href="docs/releases/6.1.1.md">更新说明</a>
+  &nbsp;·&nbsp; <a href="#亮点">亮点</a>
+  &nbsp;·&nbsp; <a href="#截图与真机演示">截图与演示</a>
+  &nbsp;·&nbsp; <a href="#功能详解">功能详解</a>
   &nbsp;·&nbsp; <a href="#支持的平台">支持的平台</a>
+  &nbsp;·&nbsp; <a href="#下载和安装">安装</a>
   &nbsp;·&nbsp; <a href="#从源码构建">从源码构建</a>
   &nbsp;·&nbsp; <a href="#路线图">路线图</a>
 </p>
 
 ---
 
-## 当前维护方向（2026-11-04）
+## 当前维护方向
 
-欢迎提交新功能需求和改进建议，不要求先提供PR。直播回放继续维护，基于原直播间横竖屏界面和小窗体系优化；bug和稳定性继续优先。需求将按可行性与验证结果推进，详见 [维护方针](MAINTENANCE.md) 和 [贡献规范](CONTRIBUTING.md)。
+- **维护者**：`wzgrx`（项目负责人） · **Google Neon**（架构设计、跨端 UI/UX 与真机实测验收） · **GPT 6.3 Astra**（底层核心实现、并发代码审计与收口终审）
 
-纯粹直播是一个第三方直播聚合应用：把哔哩哔哩、斗鱼、虎牙、抖音、快手等国内平台，和 Twitch、YouTube、SOOP 等海外平台的直播放进同一个应用里看，再加上你自己导入的网络电视（IPTV）频道。关注、弹幕、录制、多画面都在一处完成，不需要为每个平台各装一个 App。
+欢迎提交 Bug 反馈、功能需求和改进建议，不要求先提供 PR；同样欢迎人类开发者和各类 AI 助手按仓库规范参与协作，不设任何模型档位门槛。稳定性、画质与播放恢复、跨端体验和实机长稳验收始终优先，详见 [维护方针](MAINTENANCE.md) 和 [贡献规范](CONTRIBUTING.md)。
 
-**5.0 是第一个全平台版本。** 从 4.0 起，网络层、平台适配、弹幕、播放、录制、存储和每一个界面都重新写过（功能以 3.x 为基础，播放内核统一为 mpv）；5.0 同时发布 **Android 手机和平板、Android 电视、Windows、Linux**，四个平台用同一套代码和界面设计。可以直接覆盖安装 3.x 和 4.x，原来的关注、设置和历史都会保留。
+纯粹直播是一个第三方全平台直播聚合应用：把哔哩哔哩、斗鱼、虎牙、抖音、快手、小红书等国内平台，和 Twitch、YouTube、CHZZK、SOOP、Kick 等海外平台的直播放进同一个应用里看，再加上你自己导入的网络电视（IPTV）频道。关注、弹幕、实时语音/弹幕翻译、代理分流、录制、多画面和回放都在一处完成，不需要为每个平台各装一个 App。
 
-5.1 给电视界面加上了视频（哔哩哔哩点播）、音乐、壁纸和电视样式的设置，开播提醒可以按主播单独开关。
+- **4.0 – 5.x 架构重塑**：从 4.0 起，网络层、34 平台适配器、弹幕、播放（统一为 `libmpv`）、录制（FFmpeg）、存储（SQLite）和全部界面彻底重写，推出 Android 手机/平板、Android 电视、Windows、Linux、macOS 与 iOS/iPadOS 全端客户端，补齐 8 平台官方登录、15 种界面语言、无级缩放小窗、多画面、公开回放、WebDAV 与局域网同步。
+- **6.0 现代原生媒体中心重塑**：全端完成 Wave 0–3 界面重构，引入 120Hz 帧预算、不压黑半屏透视抽屉、底部悬浮胶囊导航、OLED 纯黑与影院强制深色保护、合并清晰度/线路单胶囊，以及 4 分组 × 12 入口的清爽设置目录。
+- **6.1.1 实时翻译与内置代理**：Android ARM64、Windows x64 和 Linux x64 完整内置 `sing-box`、`purelive_llama`（Hy-MT3 1.8B）与 `purelive_tinyasr`（TinyASR v10 / TinyLID v10），macOS 通用包同步接入 `libpurelive_tinyasr.dylib` 与 `libpurelive_singbox.dylib`。直播支持四分区独立双语显示、全形态小窗翻译弹幕与防遮挡迷你语音字幕、桌面一级切房入口（#365）、多画面实时翻译（#363）与录播对齐起点的双语 `.srt` 导出。详见 [更新历史](docs/releases/CHANGELOG.md) 与 [6.1.1 更新说明](docs/releases/6.1.1.md)。
 
-5.2 专门打磨流畅度：首次翻平台和进直播间不再卡顿，所有列表和翻页到头有阻尼回弹，页面用弹簧推入，首页底栏换成液态玻璃。
-
-5.3 给斗鱼、虎牙、抖音、快手、YY、网易CC、Twitch、SOOP 加上了官方登录：在应用里打开平台自己的登录页，登录后自动保存。
-
-5.4 加上繁体中文和 12 种外语界面（日、韩、西、法、德、葡、俄、意、越、泰、印尼、土），并新增“音量增强”。
-
-5.4.1 修好了 Linux 版打不开的问题，并第一次提供 macOS、iOS 和 iPadOS 安装包（在 GitHub 的苹果构建机上构建，没有苹果签名）。
-
-5.4.2 重做了小窗：应用里和离开应用后是同一个小窗，可以拖到任意位置、收到边上、无级缩放；macOS 版有了 Mac 自己的标题栏、菜单栏和菜单栏图标。
-
-5.4.3 让 iPhone、iPad 能从别的应用分享直播间进来，后台和锁屏继续播放、锁屏显示正在播放，iPad 按住 ⌘ 能看到快捷键列表。
-
-5.4.4 修好了开播提醒在后台检查时可能漏提醒的问题。
-
-5.4.5 重做了玻璃底栏的手感：静止时是灰色药丸，按下、滑动时变成玻璃透镜，动作全部是弹簧动画；平板也可以用底栏。
-
-5.4.6 让热门 → 网络可以在内置列表和自己导入的网络电视列表之间切换。
-
-5.4.7 让电视遥控器能选中对话框里的按钮，玻璃底栏贴近 iPhone 的手势条并可以选紧凑底栏，浏览列表里已关注的直播间带小红心。
-
-5.4.8 增加当前直播间的醒目留言历史，修复电视关注焦点、无协议网址和自动录制开关。
-
-5.4.9 补上多画面静音、电视首选平台和全屏醒目留言入口，修复 iPad 音量亮度手势与防息屏恢复；反馈者真机验收仍待完成，详见更新说明。
-
-5.4.10 修复小屏横屏侧栏、电视设置焦点框和抖音自定义房间链接，开放 Windows KICK，补齐斗鱼聊天等级、粉丝牌与通知，并修正身份缓存和诊断。斗鱼受影响账号的登录取流故障继续跟踪。
-
-5.4.11 增加 1×4 竖排多画面，保留播放会话、音频选择和布局记忆，并补充安全的播放器失败分类日志。华为智慧屏音视频故障和斗鱼登录故障仍在跟踪。
-
-5.4.12 修正电视关注页返回层级：卡片先回筛选，再回侧栏；保留平台、状态和标签选择，兼容离线行与空列表。华为智慧屏播放和受影响斗鱼登录账号的问题继续跟踪。
-
-5.4.13 修正电视升级弹窗的遥控导航与设置焦点框边距，补齐 Apple 录制能力判断和原生回读期间的拖动，并临时缓解 Mac 渲染失败；壁纸重试立即显示加载。Wallhaven 原电视连接故障、华为智慧屏播放、原 iPhone 手势、自签录制与受影响斗鱼账号继续跟踪。
-
-5.4.14 在多画面沉浸／全屏的音量下方直接显示搜索、关注与历史选台；右键当前格即可替换，保留其他画面和显示模式，并改善短窗口大字布局。Windows 两路真实直播已验证，其他待复测报告继续跟踪。
-
-5.4.15 增加默认关闭的 WebDAV 前台自动备份，修复电视菜单首末项焦点框裁切、代理页禁用输入失焦、IPTV 节目单首次刷新与 RTP MPEG-TS 播放，保留放大、导航和全屏操作习惯。iPhone 手势增加固定阶段日志，尚缺原设备复测的反馈继续跟踪。
-
-5.4.16 将电视日志导出接入扫码查看完整日志，统一宽屏设置的五个独立页面，并加入桌面网格自动铺满和六档卡片大小；保留手动分页和手机默认布局。
-
-5.4.17 修正桌面遮挡误暂停，增加默认关闭的最小化暂停选项，以及直播画面右键窗口内全屏和鼠标后退键返回。弹幕、控件和弹窗保留优先级，首页后退不退出。
-
-5.4.18修复醒目留言事件去重和未读提示、录制存储错误误重连、设置导航及电视焦点；增加平台图标、导航显示开关和Windows中键窗口内全屏，升级稳定工具链。原设备尚未证实修复的报告继续开放。
-
-5.4.19新增默认关闭的关注列表自动换台、多画面录制入口；修复IPTV初始化与电视统计栏、平台焦点、备份菜单、分区入口和iOS返回；弹幕字号上限提高到60，斗鱼贵宾人数通知可单独关闭，Windows中键改为系统全屏。安装包更新增加精确大小和SHA-256校验。
-
-5.4.20增加默认关闭的多画面多路声音与独立音量，微博直播按实际源探测可用清晰度；移除节目单常驻边框，放大电视直播间列表及主播文字。部分旧Android设备跨平台切换黑屏增加诊断，原设备问题继续跟进。
-
-5.4.21为电视链接放映增加手机扫码输入，修复横向手势误调亮度/音量和主页箭头与玻璃底栏重叠；斗鱼贵宾数在直播间独立显示，关播清理，不参与真实在线人数及排行。
-
-5.4.24统一加入匿名直播动态与预告、多屏联动、局域网遥控、横屏手势、房间增益、斗鱼回看、Android音频共播、电视长标题和两次刷新确认，并修正原生播放器队列及投屏切房/全屏生命周期。九项需求同版交付；原设备偶发问题继续跟进。
-
-5.4.25修复初始化超时后反复复用挂起播放器、停止挂起后的换房隔离和Windows启动恢复竞态，补充不含播放地址的原生阶段日志。原Huawei/Sony/Honor与GTX760反馈仍保留原机复验。
-
-5.4.26整合旧草稿中的有效设计：修复桌面最小化恢复状态与侧栏滚动条，补齐收藏分区图标和电视设置页，重做视频壁纸与前台播放的资源交接。原47文件草稿保留；原设备反馈当时保持开放，现按用户决定暂缓关闭。
-
-5.5.0加入可定制时间/流速信息层、应用遥控、经本机授权的屏幕查看与镜像、浏览器截图和录屏；修复关注分区入口、电视焦点、六页桌面设置对齐及窗口启动策略，改进Windows卸载与斗鱼公开取流恢复，并新增默认关闭的B站Raw候选开关。#131、#135仍待原场景复验，原设备三条继续暂缓。
-
-5.6.1加入紧凑的横屏全屏播放信息，竖屏隐藏；线路详情可选且默认关闭。整合自定义背景、虎牙回放和粉丝牌、电视导航、快手短链与浏览器屏幕连接修正。十包同源验证，原设备与账号未确认问题继续跟踪。
-
-5.6.2恢复功能需求和公开回放维护，回放沿用原直播间横竖屏与小窗，支持场次、续看及0.25～4×倍速。修复虎牙跨时间戳断点拖动、Windows安装升级退出、IPTV多列表边框和粉丝牌分色，新增本地字体导入及旧安卓播放器加载兼容修复。
-
-5.6.3新增小红书游客分类、目录分页和原生弹幕，优化宽屏聊天边界及视频底栏，增加彩色/等级弹幕过滤、完整屏蔽计数和移动数据提醒持久开关。画面方向与竖屏全屏模式使用紧凑菜单，长说明改为长按或悬停查看。
-
-5.6.4增加竖屏上滚弹幕选项、回放自动续页/关键词/日期、SOOP公开回放与多CDN、CC原生游客弹幕，修复小窗任务退出及小红书首连等待；真实礼物目录和原TV等边界继续跟进。
-
-5.6.5 批量刷新已知 B 站关注，Windows 更新保留同目标桌面快捷方式。宽屏底栏可关闭，多屏联动记住所选显示器，全屏醒目留言入口随控制栏显示。
-
-5.7.0 升级 Flutter/Dart、构建工具链和播放/录制内核，适配新版界面组件与窗口管理，并修复 Android 静态 JNI 初始化和 Windows 冷启动内容刷新。整合房间列表与轮播、可选的画面长按切房、TV 双画面、前台预约、CHZZK 公开回放和直播缓存回看。新增选项保持默认关闭；缓存回看仅限当前连续内存范围，预约需应用运行并处于前台。原设备和账号未确认的问题继续跟踪。
-
-5.7.1 完成剩余六项依赖升级，为文件选择和分享插件移植 cross_file 0.4 兼容代码；保留文件和目录操作、备份格式及现有数据。受限文件分享改为流式复制，修正失败后的临时文件清理，并同步 AGP 9.5.3 和 flutter_svg 2.5.1。额外修复 Android 受限 URI 可读性误判及原生流未关闭造成的句柄泄漏。
-
-5.7.2优先修复多画面崩溃与输入焦点、中文输入法快捷键、电视回放遥控、录制尾段恢复、斗鱼批量刷新与HEVC识别、抖音链接和弹幕高峰积压，并增强海外HLS分段预取与小红书独立游客初始化。新增需求本轮暂缓，缺少原账号、原设备或同房样本的问题保留复验。
-
-> 从 5.0.0 起项目搬到这个独立仓库 [wzgrx/PureLive](https://github.com/wzgrx/PureLive)。原来的 [wzgrx/pure_live](https://github.com/wzgrx/pure_live)（[liuchuancong/pure_live](https://github.com/liuchuancong/pure_live) 的分支）保留不删，装着 3.x、4.x 的设备会照常收到更新提示并下载到这里的新版本。
-
-5.7.3修复Linux音频输出回归与专家auto配置，恢复系统音频服务自动探测，并加入实际440Hz音频回路验证。
-
-5.7.4升级四组依赖，修复RTP、Cookie读取恢复与自动换台，改善卡片时间和电视回放，并纳入八项已复核的贡献，增强备份、编码偏好及SOOP表情。详情见[发布说明](docs/Y-发布和运营/Y03-发布说明和README/releases/5.7.4.md)。
-
-5.8.0（构建5152）保留房间工具、批量预设、会话回看、六平台普通视频目录和TV四画面；修复切换平台后图片排队和抖音/虎牙弹幕处理阻塞；修复关注卡片长主播名被时长挤压，增加已播时长开关及“不滚动／主播名称／已播时长”三选一，默认不显示时长、文字不滚动；仅溢出时滚动，移动端与桌面端分别保存。详情见[发布说明](docs/Y-发布和运营/Y03-发布说明和README/releases/5.8.0.md)。
+> 从 5.0.0 起项目在独立仓库 [wzgrx/PureLive](https://github.com/wzgrx/PureLive) 持续维护；Android 正式版与测试版沿用与 5.8 / 5.9 / 6.0 完全一致的发布签名证书，支持老版本直接无损覆盖安装，所有关注、设置、历史和本地录像均完整保留。
 
 ## 亮点
 
@@ -124,99 +51,110 @@
   <tr>
     <td width="33%" valign="top">
       <b>34 个平台加网络电视</b><br>
-      18 个国内平台、16 个海外平台，另有自己导入的 IPTV 频道和节目单，统一的关注、搜索和直播间。
+      18 个国内平台、16 个海外平台，另有自己导入的 IPTV 频道和节目单；统一的关注、搜索、分区、回放和直播间。
     </td>
     <td width="33%" valign="top">
-      <b>重新设计的直播间</b><br>
-      竖屏、横屏全屏、竖屏直播流和平板分栏各自排版；加载、未开播、受限、断流都写清原因和下一步。
+      <b>本机离线实时翻译</b><br>
+      支持主播语音实时转写、原生 CC 字幕与弹幕/醒目留言翻译；本机离线、云端 API（DeepSeek / OpenAI / DeepL）与局域网主机三模式切换，四分区独立控制。
     </td>
     <td width="33%" valign="top">
-      <b>28 个平台有弹幕</b><br>
-      从 3.x 的 8 个增加到 28 个；飞行弹幕按时间计速，60 到 144 赫兹的屏幕上一样快，还能显示表情图片。
+      <b>内置独立代理与订阅选优</b><br>
+      直接导入 v2ray / Clash / sing-box 订阅链接或剪贴板，Android ARM64、Windows x64 和 Linux x64 内置 sing-box 核心不依赖外部 VPN 即可看海外直播，按地区分流自动选最快节点。
     </td>
   </tr>
   <tr>
     <td valign="top">
-      <b>录制</b><br>
-      一键录制或开播自动录，分段录制后合成 MP4，可同时保存弹幕；录制中心和通知栏随时看进度、随时停止。
+      <b>现代克制的 120Hz 直播间</b><br>
+      竖屏、横屏全屏、9:16 竖屏影院和平板分栏各自排版；半屏不压黑抽屉、合并画质/线路胶囊、顶栏直观显示延迟并支持房内一键调节。
     </td>
     <td valign="top">
-      <b>多画面</b><br>
-      四种布局同时看几路直播，点一下切换声音来源，每一格单独选清晰度、线路和音量。
+      <b>29+ 平台高帧率弹幕</b><br>
+      每帧实测矩形尾缘防碰撞、自顶向下紧凑填道；60 到 144 赫兹屏幕同等顺滑，支持表情图、粉丝牌、长按暂停、正则屏蔽与多语黑话词库。
     </td>
     <td valign="top">
-      <b>小窗、画中画、后台播放</b><br>
-      小窗在应用里和离开应用后都能看，拖到哪里、收到边上、无级缩放；也可以改用系统画中画；后台播放有媒体通知，还有纯音频和定时关闭。
+      <b>录制、回放与双语字幕导出</b><br>
+      FFmpeg 9.1 分段无损录制、断线续录、开播自动录，同步导出弹幕 `.xml` 与对齐录制起点（`00:00:00`）的双语 `.srt` 字幕；支持 5 平台公开回放与倍速拖动。
     </td>
   </tr>
   <tr>
     <td valign="top">
-      <b>流畅</b><br>
-      只用 mpv 播放；列表和翻页到头有阻尼回弹，页面用弹簧推入，首页底栏是液态玻璃；数据存进 SQLite，按行写入。
+      <b>多画面、小窗翻译与后台播放</b><br>
+      1×1 / 1×2 / 2×2 / 1+3 多画面同看与独立选声；应用内悬浮窗、系统浮窗、系统画中画与桌面小窗全支持实时翻译弹幕与迷你字幕，兼顾纯音频后台播放与定时关闭。
     </td>
     <td valign="top">
-      <b>数据在你手里</b><br>
-      不需要账号，没有广告和统计；需要登录时在应用里用平台官方页面登录，Cookie 和密码用系统密钥库加密；备份、WebDAV、局域网设备同步都由你决定。
+      <b>数据在你手里，7 类凭据隔离</b><br>
+      无需注册，无广告无统计；账号 Cookie、API Key、代理订阅与离线模型均仅存本机加密库，默认彻底排除出 WebDAV 与局域网配置同步。
     </td>
     <td valign="top">
-      <b>从 3.x 无缝升级</b><br>
-      覆盖安装即可，首次启动自动导入关注、设置、历史、分组、屏蔽词、Cookie、录制任务和网络电视列表。
+      <b>统一签名无损覆盖升级</b><br>
+      Android 沿用 5.8 / 5.9 / 6.0 统一签名直接覆盖安装；3.x / 4.x 升级首次启动自动迁移关注、历史、分组、屏蔽词、录制任务与 IPTV 列表。
     </td>
   </tr>
 </table>
 
-## 截图
+## 截图与真机演示
 
-> 以下都是 5.3.0 在小米手机（Android）上的真机截图；头像、封面、标题和弹幕来自截图时各平台正在播的直播间。
+> 以下动图与截图展示 **Redmi 真机与桌面/TV 界面**，各端实测范围见[路线图](#路线图)；直播封面、主播语音、字幕与弹幕来自录制当时的真实在播直播间。
 
-### 首页、分区和搜索
+### 真机交互动图演示
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="docs/Y-发布和运营/Y03-发布说明和README/readme/home-follow.jpg" width="240" alt="关注"><br><sub>关注：已开播、录播、未开播三组，按平台筛选；底栏是液态玻璃</sub></td>
-    <td align="center" width="33%"><img src="docs/Y-发布和运营/Y03-发布说明和README/readme/popular.jpg" width="240" alt="热门"><br><sub>热门：按平台浏览推荐，左右滑动换平台</sub></td>
-    <td align="center" width="33%"><img src="docs/Y-发布和运营/Y03-发布说明和README/readme/popular-dark.jpg" width="240" alt="深色模式"><br><sub>深色模式：同一套界面的深色配色</sub></td>
+    <td align="center" width="50%" valign="top">
+      <img src="docs/media/demos/demo-browse-pillars.gif" width="240" alt="首页浏览与悬浮导航演示"><br>
+      <b>首页浏览 · 悬浮胶囊导航 · 120Hz</b><br>
+      <sub>关注、热门、分区无缝切换与阻尼过渡 · <a href="docs/media/demos/demo-browse-pillars.mp4">完整 MP4</a></sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src="docs/media/demos/demo-room-fluid-sheet.gif" width="240" alt="直播间弹幕与半屏抽屉演示"><br>
+      <b>直播间 · 实时弹幕 · 不压黑半屏抽屉</b><br>
+      <sub>虎牙实时播放与弹幕，半屏托盘不遮挡上半屏画面 · <a href="docs/media/demos/demo-room-fluid-sheet.mp4">完整 MP4</a></sub>
+    </td>
   </tr>
   <tr>
-    <td align="center" width="33%"><img src="docs/Y-发布和运营/Y03-发布说明和README/readme/areas.jpg" width="240" alt="分区"><br><sub>分区：按平台和大类浏览，可关注分区</sub></td>
-    <td align="center" width="33%"><img src="docs/Y-发布和运营/Y03-发布说明和README/readme/search.jpg" width="240" alt="搜索"><br><sub>搜索：所有平台和网络电视同时搜，结果标出平台</sub></td>
-    <td align="center" width="33%"><img src="docs/Y-发布和运营/Y03-发布说明和README/readme/settings.jpg" width="240" alt="设置"><br><sub>设置：五组分类，可以按名字搜索设置项</sub></td>
+    <td align="center" width="50%" valign="top">
+      <img src="docs/media/demos/demo-proxy-subscriptions.gif" width="240" alt="代理订阅导入与节点测速选优演示"><br>
+      <b>VPN / 代理订阅 · 逐节点实测选优</b><br>
+      <sub>v2ray / Clash 订阅导入、真实延迟测速与分地区路由 · <a href="docs/media/demos/demo-proxy-subscriptions.mp4">完整 MP4</a></sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src="docs/media/demos/demo-live-translate.gif" width="240" alt="实时翻译与本机离线模型管理演示"><br>
+      <b>实时字幕 · 分级离线模型 · 真机试译</b><br>
+      <sub>固定实时预览、本机离线模型管理、云端与局域网主机 · <a href="docs/media/demos/demo-live-translate.mp4">完整 MP4</a></sub>
+    </td>
   </tr>
 </table>
 
-### 直播间
+### 实时翻译、直播间与录制中心（v6.1.1 实机）
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="docs/Y-发布和运营/Y03-发布说明和README/readme/room-portrait.jpg" width="240" alt="竖屏直播间"><br><sub>竖屏：画面、信息行、清晰度和线路、弹幕列表</sub></td>
-    <td align="center" width="33%"><img src="docs/Y-发布和运营/Y03-发布说明和README/readme/room-dark.jpg" width="240" alt="深色直播间"><br><sub>深色模式：弹幕列表、本地弹幕输入</sub></td>
-    <td align="center" width="33%"><img src="docs/Y-发布和运营/Y03-发布说明和README/readme/danmaku-settings.jpg" width="240" alt="弹幕设置"><br><sub>弹幕设置：观看模板、显示范围、样式，改动立即生效</sub></td>
+    <td align="center" width="33%"><img src="docs/media/screenshots/phone-translate-live.jpg" width="240" alt="YouTube 实时双语字幕与聊天翻译"><br><sub>竖屏实时翻译：主播双语语音字幕 + 100% 聊天双语 + 顶栏 VPN/翻译直调</sub></td>
+    <td align="center" width="33%"><img src="docs/media/screenshots/phone-douyin-fs.jpg" width="240" alt="抖音竖屏全屏"><br><sub>竖屏全屏影院：沉浸背景 / 完整画面与右上角快捷入口</sub></td>
+    <td align="center" width="33%"><img src="docs/media/screenshots/phone-recorder-srt.jpg" width="240" alt="录制中心与双语字幕导出"><br><sub>录制中心：已保存录像卡片与一键独立生成双语 `.srt`</sub></td>
   </tr>
   <tr>
-    <td align="center" colspan="3"><img src="docs/Y-发布和运营/Y03-发布说明和README/readme/room-landscape.jpg" width="760" alt="横屏全屏"><br><sub>横屏全屏：飞行弹幕、时间和电量、锁定、本地弹幕、清晰度和线路</sub></td>
+    <td align="center" colspan="3"><img src="docs/media/screenshots/land-chzzk-translate.jpg" width="760" alt="横屏 CHZZK 韩语实况与右侧实时译文"><br><sub>横屏分栏与跨房隔离：CHZZK 韩语直播实时韩译中，直播间切房零串味</sub></td>
   </tr>
 </table>
 
-### 多画面、录制和官方登录
+### 首页、搜索、设置、桌面端、多画面与电视界面
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="docs/Y-发布和运营/Y03-发布说明和README/readme/multiview.jpg" width="240" alt="多画面"><br><sub>多画面：2×2 布局，点格子切换声音来源、换台</sub></td>
-    <td align="center" width="33%"><img src="docs/Y-发布和运营/Y03-发布说明和README/readme/record-panel.jpg" width="240" alt="录制面板"><br><sub>直播间里的录制面板：计时、大小、码率</sub></td>
-    <td align="center" width="33%"><img src="docs/Y-发布和运营/Y03-发布说明和README/readme/recorder.jpg" width="240" alt="录制中心"><br><sub>录制中心：按状态筛选，可以随时停止</sub></td>
+    <td align="center" width="33%"><img src="docs/media/screenshots/phone-home.jpg" width="220" alt="关注首页"><br><sub>关注：已开播、录播、未开播分组与按平台筛选</sub></td>
+    <td align="center" width="33%"><img src="docs/media/screenshots/phone-popular.jpg" width="220" alt="热门"><br><sub>热门：按平台浏览推荐，支持三档浏览密度</sub></td>
+    <td align="center" width="33%"><img src="docs/media/screenshots/phone-search.jpg" width="220" alt="搜索"><br><sub>搜索：聚合搜索所有平台与本机 IPTV 频道</sub></td>
   </tr>
   <tr>
-    <td align="center" width="33%"><img src="docs/Y-发布和运营/Y03-发布说明和README/readme/accounts.jpg" width="240" alt="平台账号"><br><sub>平台账号：国内和海外平台分开列出</sub></td>
-    <td align="center" width="33%"><img src="docs/Y-发布和运营/Y03-发布说明和README/readme/official-login.jpg" width="240" alt="斗鱼账号"><br><sub>账号页的“用斗鱼官方登录”按钮</sub></td>
-    <td align="center" width="33%"><img src="docs/Y-发布和运营/Y03-发布说明和README/readme/official-login-page.jpg" width="240" alt="斗鱼官方登录页"><br><sub>在应用里打开平台自己的登录页，登录后自动保存</sub></td>
+    <td align="center" width="33%"><img src="docs/media/screenshots/phone-room.jpg" width="220" alt="竖屏直播间"><br><sub>竖屏直播间：清晰度/线路单胶囊与弹幕面板</sub></td>
+    <td align="center" width="33%"><img src="docs/media/screenshots/phone-settings.jpg" width="220" alt="设置"><br><sub>设置：4 分组 × 12 入口，含字幕翻译与代理订阅直达</sub></td>
+    <td align="center" width="33%"><img src="docs/media/screenshots/desktop-settings.jpg" width="240" alt="桌面设置"><br><sub>宽屏/桌面端分栏设置</sub></td>
   </tr>
-</table>
-
-### 电视界面
-
-<table>
   <tr>
-    <td align="center" colspan="3"><img src="docs/Y-发布和运营/Y03-发布说明和README/readme/tv-home.jpg" width="760" alt="电视界面"><br><sub>电视界面：遥控器操作，左侧导航栏，关注按平台筛选</sub></td>
+    <td align="center" width="33%"><img src="docs/media/screenshots/desktop-room.jpg" width="240" alt="桌面直播间"><br><sub>桌面端直播间</sub></td>
+    <td align="center" width="33%"><img src="docs/media/screenshots/multiview-fs.jpg" width="240" alt="多画面同看"><br><sub>多画面：四格同播与独立切声</sub></td>
+    <td align="center" width="33%"><img src="docs/media/screenshots/tv-home.jpg" width="240" alt="电视界面"><br><sub>Android TV：遥控器 D-Pad 远场界面</sub></td>
   </tr>
 </table>
 
@@ -224,149 +162,85 @@
 
 ### 看直播
 
-- **三个入口**：关注、热门（按平台浏览推荐）、分区；平台的显示、顺序和首选平台可以自己调。
-- **清晰度和线路**：WLAN 和移动数据分别设置默认清晰度；切换清晰度或线路时旧画面继续播，新画面接上再换过去。平台实际给的画质比选的低时，会如实告诉你。
-- **自动恢复**：断流后自动重连，必要时刷新地址、换线路、改用软解；8 秒还没出画面会提示换一条线路。
-- **状态写清楚**：未开播、封禁、轮播、需要登录、付费、地区限制、播放中断各有说明和对应的按钮。未开播的直播间每 60 秒检查一次，开播后自动开始播放。
-- **手势**：单击显示控制层，双击全屏；左半屏上下滑调亮度，右半屏调音量；全屏时可以锁定，顶栏显示时间和电量。
-- **竖屏直播流**：画面按比例加高，竖屏全屏有三档面板，上滑恢复弹幕栏；方向选择按直播间记住。
-- **更多**：纯音频、自动助眠（进房即纯音频并定时停止）、定时关闭、按直播间记住音量、音量增强（比平台 App 小声时加几分贝）、画面比例、屏幕常亮（可关）、投屏（DLNA）、获取直链、分享直播间、在平台 App 或浏览器打开；接外接键盘时可以用空格、方向键、R、F、Esc 操作。
+- **三个入口**：关注、热门（按平台浏览推荐）、分区；平台的显示、顺序、三档浏览密度和首选平台都能自己调。
+- **清晰度和线路**：WLAN 和移动数据分别设置默认清晰度；画质与线路默认合并为一颗清爽胶囊（桌面设置可拆为双胶囊），切换时旧画面继续播，新画面接上再切换，不重建播放器。
+- **自动恢复**：断流后自动重连，必要时先刷新过期签名播放地址、换线路或切换软解；状态写清未开播、封禁、轮播、需要登录、地区限制与下一步操作。未开播房间每 60 秒轮询一次，开播后自动起播。
+- **手势与竖屏全屏**：单击显示控制层，双击全屏；左半屏调亮度，右半屏调音量；抖音/小红书等竖屏流支持竖屏全屏影院模式（完整画面 / 沉浸背景 / 小窗快捷），方向选择按直播间记住。
+- **更多**：纯音频、自动助眠、定时关闭、按直播间记住音量与音量增强、画面比例、DLNA 投屏、获取直链、分享直播间、房间快捷槽自定义排序，以及外接键盘快捷键。
 
-### 弹幕
+### 实时字幕与语音翻译
 
-- **28 个平台**接入弹幕，弹幕列表跟随最新消息，往上翻时提示有多少条新弹幕；用户名和内容分开显示，可以关掉用户名、调文字大小和行间距。11 个平台的醒目留言单独一页，按平台的单位标价，到时自动移除。
-- **礼物**：各平台的礼物统一显示礼物图、数量和价值，连击合并成一行；可以只看值钱的礼物、把价值换算成元、让礼物飞过画面。
-- **飞行弹幕**：显示区域、上下留白、透明度、速度、字号、粗细、描边、字体、帧率都能调，还有纯文字模式；三套观看模板一键切换，也能存成自己的模板。
-- **表情**：支持表情的平台，弹幕列表和飞行弹幕里都显示表情图片。
-- **过滤和屏蔽**：屏蔽关键词（支持正则）、屏蔽用户、屏蔽只有表情和超长的弹幕、合并重复弹幕、相似弹幕过滤，斗鱼还可以过滤疑似机器弹幕。
-- **点按弹幕**：长按列表里的一条弹幕，或点按、长按画面上飞过的弹幕（在弹幕设置里打开），可以复制、屏蔽此用户、屏蔽关键词；面板打开时弹幕停住，关了继续。
-- **跟着屏幕走**：速度按时间计算，60、90、120、144 赫兹的屏幕上一样快；视频暂停时弹幕也停。
+- **[Cat 1–4 实时翻译](docs/architecture/TRANSLATION_ARCHITECTURE.md)** 支持本机离线、局域网主机和云端 API。
+  - **语音检测与识别**　内置 `Silero VAD v6.3`（MIT）检测语音。`X-ASR 480ms` 支持中英流式识别，普通话可回退至 `Paraformer`。轻量英语模型 `Peel Listen 1`（44/68 MB）支持热词。
+  - **自动选语种**　`TinyLID v10`（3.7 MB）可识别 78 种语言并自动选择识别器。`TinyASR v10`（Apache-2.0）通过 `purelive_tinyasr` Rust FFI 加载 11 个语言包，每个 30–38 MB。
+  - **其他识别模型**　可选 `SenseVoice Small`、`Parakeet TDT 110M / 0.6B v3`、`Nemotron 0.6B EN` 或 `Dolphin Small CTC`，可用 `CT-Transformer` 补标点。
+  - **本机翻译**　Android ARM64、Windows x64 和 Linux x64 内置 `purelive_llama`，可运行 `Tencent Hy-MT3 1.8B Q4_K_M`（Apache-2.0，102 种语言），国内可从 ModelScope 直连下载权重。Android 可用 `ML Kit` 快速预览，iOS、iPadOS 和 macOS 可用 Apple 原生翻译。
+  - **桌面与云端**　桌面端可通过内置 Desktop Companion 主机、本地 `llama-server` 或 Ollama 运行 `Hy-MT3 7B / 30B-A3B`。云端自备密钥（BYOK）支持 OpenCode Go（`DeepSeek 1214`）、OpenAI / Whisper 和 DeepL。
+  - **局域网连接**　手机通过 HTTPS、TLS SHA-256 指纹校验和配对密钥连接主机。云端 API 支持测速及单场和每日预算限制。
+- **四分区完全独立控制**：竖屏主播语音区、竖屏聊天与醒目留言区、横屏飘屏弹幕区、横屏主播语音区，4 个区域各自独立支持 **仅原文 / 仅译文 / 双语（译在上或原在上）**，横竖屏切换与跨房切台互不串扰。
+- **舒适断句、样式定制与黑话词库**：提供 `极速 / 均衡 / 精准` 三档推理、`-3.0s ~ +3.0s` 时间偏移、原生 CC 字幕优先、歌回纯音乐抗幻觉过滤；设置页顶部常驻**固定实时预览画布**，可实时调节字体、字号、颜色、底衬透明度、描边与发光特效；内置中/日/韩/英直播黑话词库与分房间术语表（支持表情过滤与 JSON 导入导出）。
 
-### 本地互动
+### 内置代理与 VPN 订阅选优
 
-在直播间里发送只有自己看得到的本地弹幕，送本地礼物、看礼物特效，有体验币、等级和头衔；看直播、签到能升级，常用语一点就发，记录可以回看，重进直播间时放回之前发的。资料、体验币和记录只保存在本机，不会提交到任何直播平台。
+- **三种直观代理模式**：**内置订阅独立代理**（Android ARM64、Windows x64 和 Linux x64 内置 `sing-box` 核心，导入订阅后关闭外部 VPN 也能直接看海外直播）、**跟随系统已开 VPN / 本机代理接管**（自动发现 v2rayNG `:10808/:10809`、Clash/Mihomo `:7897/:7890`、sing-box `:2080`）、**直连**。
+- **高容错订阅解析**：支持 `v2rayNG` / `v2rayN`（Base64 / 明文 URI / `sub://` / Xray JSON）、`Clash` / `Mihomo` YAML、`sing-box` JSON 与 SIP008，从订阅链接或剪贴板直接导入。
+- **智能分流与房内直调**：内置国内直连、全球、日本、韩国、台港澳东南亚分流桶，自动按实测延迟与吞吐选出最佳节点；在直播间弹幕顶栏直接显示代理延迟徽章，点开半屏即可切节点、测速或切换模式，失败界面不再空白无入口。
 
-### 录制
+### 弹幕与本地互动
 
-- **开始录制**：直播间里一键“立即录”，或者“开播自动录”：主播开播就开始，下播自动停止。可以选清晰度，同时把弹幕存成同名 `.xml` 文件（PotPlayer 等播放器可以加载）。
-- **稳定**：用 FFmpeg 分段录制，结束后合成一个 MP4，合成时显示进度；断线自动重连、退避重试，已录的部分不会丢；应用重启后自动恢复任务。
-- **录制中心**：全部、进行中、等待开播、已保存、失败五个筛选，各自带数量；已保存的可以直接播放、打开文件夹、再录一次；失败的可以看完整原因。
-- **通知栏**：录制时常驻通知，显示主播和计时，可以直接“停止录制”或打开录制中心；被系统停掉时发通知说明，已录的部分照样保存。
-- **存储**：自选录制目录，可以给录制文件设总大小上限，超出时自动删除最早的录像。
+- **29+ 平台实时弹幕**：含虎牙高速备用节点自动轮换与双群组订阅、斗鱼/B站/YouTube/Twitch/CHZZK/小红书/网易CC 原生游客弹幕；11 平台醒目留言单独分页展示。
+- **零重叠高帧率排版**：每帧按实测矩形尾缘分配轨道、自顶向下紧凑填道；按时间计速，60–144 Hz 屏幕表现一致；支持官方表情图、粉丝牌、长按单条暂停防追尾、关键词/正则/用户屏蔽、相似弹幕合并，以及仅存本机的本地互动弹幕。
 
-### 关注和开播状态
+### 录制、回放与双语字幕
 
-- 关注按已开播、录播、未开播分成三组，可以按平台和自建分组（标签）筛选，数量一目了然。
-- 启动时先核验关注的开播状态，之后定时刷新、回到前台时刷新，再点一下“关注”也能刷新；同时刷新的数量有上限、单个超时会跳过，不会卡住整个列表。
-- 打开“开播提醒”后，关注的主播开播时发系统通知，点通知进直播间；可以只提醒选中的几个主播。Android 上应用被系统清理后，系统大约每 15 分钟让应用后台检查一次（小米、红米手机要允许自启动）。
-- 想在主播开播时自动录下来，可以在直播间的录制面板里打开“开播自动录”。
+- **无损录制与续录**：FFmpeg 9.1 分段录制并自动合成 MP4，断线退避重连不丢已录片段，应用重启后自动恢复任务；支持一键立即录与开播自动录。
+- **同步字幕导出**：录制同时可保存同名弹幕 `.xml`，并可在录制中心一键独立生成双语 `.bilingual.srt` / `.<语言标签>.srt` / `.original.srt`，时间戳自动归零对齐录制起点（`00:00:00`）。
+- **直播回放与公开视频**：支持 B站、斗鱼、虎牙、CHZZK、SOOP 公开回放及 6 平台公开视频目录，沿用原直播间横竖屏与小窗，支持 `0.25× – 4×` 倍速、单调进度保护拖动与断点续看。
 
-### 搜索和分区
+### 关注、搜索、分区与多画面
 
-- 一次搜索所有平台，也可以只搜一个；可以选择包含未开播、按四种方式排序，按直播间或主播搜。
-- 在搜索框粘贴直播间链接可以直接进入；复制了别人分享的直播间口令，回到应用时会提示打开（可以在设置里关掉）。从其他应用分享直播间链接给纯粹直播，也会直接打开。
-- 搜索范围可以调整（例如只搜国内平台）；部分平台失败时温和提示，可以重试或继续用网页搜索——在应用内浏览器里打开平台页面，认出直播间后询问是否进入。
-- 分区页按平台、大类浏览，分区可以关注，关注的分区有单独的列表。
+- **关注与开播提醒**：按已开播、录播、未开播分组，支持按平台与自建标签筛选；开启开播提醒后按主播单独通知，支持关注列表自动换台。
+- **全站聚合搜索**：一次搜遍所有平台与本机 IPTV，支持粘贴链接/分享口令直达、应用内网页搜索识别直播间、分区浏览与关注分区。
+- **多画面同看**：`1×1`、`1×2`、`2×2`、`1+3` 四种布局，每格独立选清晰度、线路、音量与弹幕，支持跨地区代理桶同时混播与单路焦点语音翻译租约控制。
 
-### 多画面
+### 网络电视（IPTV）、电视界面、小窗与后台
 
-1×1、1×2、2×2、1+3 四种布局，手机上最多 4 格。点格子切换声音来源，也可以全部静音；每格单独调音量、清晰度和线路，小格子自动省流量；从关注、历史或搜索里选台，各格都有弹幕，可以沉浸观看或全屏。
+- **IPTV**：导入网络或本地 M3U / TXT 列表（自动清洗 `Undefined` 等占位分组名）与 XML / GZ / JSON 节目单，定时自动同步，支持自定义请求头与频道回看。
+- **Android TV**：与手机共用同一个 APK，在电视上自动切入遥控器 D-Pad 远场界面，含直播、视频（B站点播）、音乐三模式、自定义壁纸与手机扫码输入。
+- **小窗、画中画与后台**：应用内外一体无级缩放小窗、贴边收起、系统画中画、锁屏媒体控制、纯音频后台播放，以及后台 45 秒自动断路器释放语音翻译热负载。
 
-### 网络电视（IPTV）
+### 备份恢复、账号登录、外观与隐私
 
-- 从网络地址或本地文件导入 M3U、TXT 播放列表，导入 XML、GZ、JSON 节目单；可以按间隔自动同步，也能手动同步。
-- 支持自定义 User-Agent 和频道请求头。
-- 直播间里看节目单，可回看的节目点一下就回看，随时返回直播。
-- 在别的应用里分享 M3U 文件，或用“打开方式”选纯粹直播，也能直接导入。
-
-### 电视界面
-
-- 和手机是同一个 APK，在电视上自动进入遥控器操作的界面；导航栏最上面的模式按钮在直播、视频、音乐之间切换。
-- **直播**：关注、热门（含全部平台面板）、分区和关注分区、搜索（直播间或主播、包含未开播、排序、可以用手机输入）、观看记录、链接放映、网络电视；直播间换台、房间列表和播放设置。
-- **视频**（哔哩哔哩点播，需要登录）：首页、分区、影视、我的、搜索，详情、番剧、UP 主空间，播放器带弹幕、字幕、选集和评论。
-- **音乐**：歌单（可以从网易云、酷狗、QQ 音乐导入）、推荐、搜索，播放器有滚动歌词和队列，离开播放器继续放，通知栏可以控制。
-- **壁纸**：纯色、渐变、必应和 Wallhaven 图片、随机壁纸、视频，可调遮罩和模糊。
-- **设置**：电视样式的设置目录，导航栏入口可以排序、隐藏、换图标；要输入 Cookie、地址或看日志时扫码用手机操作。
-
-### 小窗和画中画
-
-- **小窗**：点直播间的小窗按钮，或开着“离开直播间时小窗播放”返回时，画面缩成小窗继续播，点“回到直播间”接着看，不用重新加载。能拖到屏幕最上和最下，松手贴到近的一边；甩到边上收起，露出的一条照常播放；右下角的把手或两指可以无级改大小；位置和大小关掉应用也记得。小窗里的弹幕有单独的设置。
-- **离开应用继续看**：打开“显示在其他应用的上层”后，小窗开着时回到桌面或切到别的应用，同一个小窗留在其他应用上面，用法和应用里一样。
-- **系统画中画**：打开“改用系统画中画”后，小窗按钮和离开应用都用系统画中画，窗口里有暂停和播放按钮。系统关掉了本应用的画中画时，会说明原因并直接打开对应的设置页。
-
-### 后台播放
-
-打开后台播放后，离开应用声音继续，通知栏有标题、主播、封面和暂停、停止按钮。第一次打开时会先说明，再申请通知权限和“忽略电池优化”。不开时，离开应用约 1.5 秒后自动暂停，回来接着播。
-
-### 备份恢复、WebDAV 和设备同步
-
-- **本地备份**：完整备份（设置、关注、历史、分组、屏蔽词和搜索记录，不含账号 Cookie 和 WebDAV 密码），或只导出关注列表；恢复前先预览会改变什么。3.x 导出的备份文件也能恢复。
-- **WebDAV**：备份到自己的 WebDAV 服务器（例如坚果云），支持 Basic 和 Digest 认证，可以浏览、上传、恢复和删除。
-- **设备同步**：两台设备在同一个局域网里扫码配对，互相发送或接收配置，可以勾选同步哪几类；能发现 3.x 的设备；同步账号 Cookie 需要手动打开，只建议在信任的设备之间使用。
-
-### 账号登录
-
-- 哔哩哔哩：扫码登录、网页（短信）登录或填写 Cookie；可以记住多个账号，一键切换。
-- 斗鱼（自动续期）、虎牙、抖音、快手、YY、网易CC、Twitch、SOOP：在应用里打开平台自己的登录页（扫码、短信或密码），登录后自动保存；也可以填写 Cookie。
-- 登录后可以拿到更高画质，看需要登录的直播间（以平台的规定为准）。登录是可选的，不登录也能正常看。
-
-### 外观和个性化
-
-主题模式（跟随系统、浅色、深色）、纯黑背景、主题颜色和动态取色；首页底栏是液态玻璃（边缘折射，选中项是可以按住拖动的玻璃水滴，可关）；所有列表和翻页到头有阻尼回弹，页面用弹簧推入；五档字号和下载字体；85 种加载动画；房间卡片显示哪些信息、行列间距；底部导航显示哪些页面和顺序；简体中文、繁體中文、English、日本語、한국어等 15 种界面语言（没选时跟随系统）。设置分成界面、直播来源、播放、通用和网络、数据五组，可以按名字搜索设置项。
-
-### 隐私
-
-- **不收集数据**：不需要注册账号；本项目不收集任何数据，没有广告，也没有接入统计、崩溃上报或云服务（3.x 基于谷歌服务的云端账号已经去掉）。日志只保存在本机，只有你自己在“设置 → 日志管理”里导出时才会离开设备。
-- **账号信息**：关注、历史、设置都保存在本机。账号 Cookie 和 WebDAV 密码加密保存：Android 用系统的 Keystore，Windows 用只有当前用户能解开的 DPAPI。本地备份和 WebDAV 备份都不含这两样；设备同步默认也不带，只有你手动打开“同步账号 Cookie”时才会发给对方设备，只建议在信任的设备之间使用。写日志时会自动去掉 Cookie、令牌、密码和签名。
-- **应用会连哪些地方**：
-  - 你看的直播平台：页面、弹幕、图片和直播流。
-  - 你自己填写的地址：网络电视的播放列表和节目单、WebDAV 服务器、代理服务器。设备同步和投屏只在局域网里进行。
-  - GitHub 和第三方加速镜像：检查更新、下载安装包、下载字体、读取虎牙的播放器配置时，会同时请求 GitHub 和十几个公共加速镜像（例如 gh-proxy、kkgithub、jsDelivr），用最先回答的一个。这些镜像由第三方运营，能看到你的 IP 地址和请求的是哪个文件。打开“使用 GitHub 官方更新源”后，检查更新和下载安装包只连 GitHub（字体和虎牙配置仍然经过镜像）；启动时自动检查更新也可以关掉。
-  - 本项目没有自己的服务器。
-- **代理**：应用代理和播放代理分开设置：平台请求、弹幕、图片走应用代理，直播流走播放代理。
-- **仓库里的平台样本**：源码仓库里录下的平台接口样本只用于自动测试。提交前要脱敏：客户端地址换成文档专用的地址段 `203.0.113.x`，访客编号、设备编号、令牌、Cookie 换成格式相同的合成值，不放真实账号。门禁的样本隐私检查（fixture privacy）会扫描全部样本，包括 Base64、整数写法和弹幕帧里的地址，发现文档段和内网段以外的地址就不让通过。
+- **账号与多端同步**：支持 B站、斗鱼（自动续期）、虎牙、抖音、快手、YY、网易CC、Twitch、SOOP 官方登录或 Cookie；支持本地完整备份、WebDAV 备份与局域网扫码设备同步（兼容恢复 3.x 备份）。
+- **外观与语言**：浅色 / 深色 / OLED 纯黑、动态取色、液态玻璃底栏、阻尼回弹与弹簧转场、15 种界面语言，设置按 4 分组 × 12 入口清晰排布并支持关键词搜索。
+- **零收集与凭据隔离**：无需注册账号、无广告无统计、无自建服务器；账号 Cookie、WebDAV 密码、翻译 API Key、代理订阅和离线模型均加密保存在本机（Android Keystore / Windows DPAPI），默认严格排除出 WebDAV 与局域网同步，日志导出自动脱敏。
 
 ## 设计和性能
 
-从 4.0 起，每个界面都按同一套原则设计：
-
-- **3.x 的习惯不丢**：入口、手势、快捷键和设置项都保留，3.x 的设置和数据照旧生效；改变外观或操作的地方，都是逐条对比、确认过的。
-- **同一件事只有一种做法**：一个动作一个图标、一个组件、一套文字；手机、平板用同一套组件，屏幕大小只决定放在哪里。
-- **状态写全**：加载、空、出错、受限、离线、权限被拒、进行中、完成，都用统一的样子说明原因和下一步。
-- **跟着窗口走**：布局按页面自己的可用宽度排，旋转、分屏、折叠屏开合时跟着变；房间网格的列数按宽度计算。
-
-性能上的做法：
-
-- **只用 mpv 播放**（自己维护的 media_kit 分支，libmpv 0.42.0；Android、Linux 和 Apple 自建播放包使用 FFmpeg 9.1，Windows 官方播放包使用其随附的 FFmpeg Git 快照；录制统一为 FFmpeg 9.1）；切换清晰度和线路不重建播放器。
-- **刷新率**：保留 3.x 的省电、均衡、性能三档；播放时按视频帧率选择屏幕刷新率，只在能无缝切换时切换。
-- **弹幕**：排版缓存成图，帧率取屏幕刷新率的整数分之一，同屏数量有上限；只描边、不加模糊阴影。
-- **界面**：状态变化只重建用到它的部分，列表懒加载，图片按显示尺寸解码、缓存有上限，图片下载放在单独的线程；视频上方不用模糊效果。
-- **动效**（5.2 起）：列表和翻页到头有阻尼回弹，页面用弹簧推入、手势返回跟手；首页底栏是液态玻璃，用着色器做边缘折射，选中项是可以按住拖动的玻璃水滴，不支持时退回磨砂效果。
-- **存储**：SQLite（drift）按行写入、有事务，读写放在后台线程。
+- **统一交互骨架**：半屏不压黑透视抽屉（`LiveFluidSheet`）、单壳多页子托盘（`LiveSubTrayShell`）、顶部灵动浮岛与 4 秒乐观撤回、全状态清晰说明与宽度自适应布局。
+- **播放与渲染**：基于自维护 `media_kit`（`libmpv 0.42.0` + `FFmpeg 9.1`），切清晰度与线路不重建播放器；飞行弹幕按显示尺寸缓存图片、仅描边不模糊；状态变更局部刷新；`Drift SQLite` 事务按行落盘。
+- **端侧推理与代理**：`sing-box`、`purelive_llama`、`purelive_tinyasr` 与 `sherpa-onnx` 均运行在独立后台 Isolate / 原生线程，不阻塞 120Hz UI 主线程，退后台自动触发断路器降温降耗。
 
 ## 支持的平台
 
-一共 **34 个直播平台**，另加 **网络电视（IPTV）**。“搜索”一列写的是这个平台能搜到什么：
+一共 **34 个直播平台**，另加 **网络电视（IPTV）**。
 
-- **含未开播**：能搜到正在直播和没在直播的直播间；**直播中**：只能搜到正在直播的；
-- **主播**：还可以按主播搜；**按房间号**、**按频道**：平台没有关键词搜索，只能输入房间号或频道名查找；**推荐内筛选**：在平台推荐的直播里按关键词筛选。
-
-### 国内平台（18 个）
+### 国内平台（18 个，默认直连）
 
 | 平台 | 播放 | 弹幕 | 搜索 | 分区 | 登录 |
 |---|:---:|:---:|---|:---:|---|
 | 哔哩哔哩 | 支持 | 支持 | 含未开播、主播 | 支持 | 扫码、网页、Cookie |
 | 斗鱼 | 支持 | 支持 | 含未开播、主播 | 支持 | 官方登录、Cookie（自动续期） |
 | 虎牙 | 支持 | 支持 | 直播中、主播 | 支持 | 官方登录、Cookie |
-| 抖音 | 支持 | 支持 | 直播中；直搜可能需登录，访客分区兜底有限 | 支持 | 官方登录、Cookie |
+| 抖音 | 支持 | 支持 | 直播中 | 支持 | 官方登录、Cookie |
 | 快手 | 支持 | 支持 | 含未开播、主播 | 支持 | 官方登录、Cookie |
 | YY | 支持 | 支持 | 直播中、主播 | 支持 | 官方登录、Cookie |
-| 网易CC | 支持 | — | 含未开播、主播 | 支持 | 官方登录、Cookie |
+| 网易CC | 支持 | 支持 | 含未开播、主播 | 支持 | 官方登录、Cookie |
 | AcFun 直播 | 支持 | 支持 | 含未开播、主播 | 支持 | — |
 | 猫耳 FM | 支持 | 支持 | 含未开播 | 支持 | — |
 | 映客 | 支持 | — | 推荐内筛选 | 支持 | — |
 | 克拉克拉 | 支持 | 支持 | 含未开播 | 支持 | — |
-| 小红书 | 支持 | — | 按房间号 | — | — |
+| 小红书 | 支持 | 支持 | 游客分类、房间号、分享链 | 支持 | — |
 | 微博直播 | 支持 | — | 按房间号 | 支持 | — |
 | 京东直播 | 支持 | 支持 | 含未开播 | 支持 | — |
 | 酷狗直播 | 支持 | 支持 | 含未开播 | 支持 | — |
@@ -374,16 +248,16 @@
 | 六间房直播 | 支持 | 支持 | 含未开播 | 支持 | — |
 | LOOK 直播 | 支持 | 支持 | 按房间号 | 支持 | — |
 
-### 海外平台（16 个）
+### 海外平台（16 个，支持内置代理智能选优）
 
-在中国大陆访问海外平台一般需要代理，可以在“设置 → 自定义网络代理”里设置。
+在中国大陆访问海外平台一般需要代理，可在「设置 → 代理订阅」导入订阅（Android ARM64、Windows x64 和 Linux x64 可直接由应用内置 `sing-box` 接管，无需常开外部 VPN）。
 
 | 平台 | 播放 | 弹幕 | 搜索 | 分区 | 登录 |
 |---|:---:|:---:|---|:---:|---|
 | Twitch | 支持 | 支持 | 含未开播 | 支持 | 官方登录、Cookie |
 | SOOP | 支持 | 支持 | 直播中 | 支持 | 官方登录、Cookie |
 | YouTube Live | 支持 | 支持 | 直播中 | — | — |
-| TikTok LIVE | 支持 | — | 按频道 | — | — |
+| TikTok LIVE | 支持 | — | 按频道（受上游签名风控影响） | — | — |
 | Kick | 支持 | 支持 | 含未开播 | 支持 | — |
 | niconico | 支持 | 支持 | 直播中 | 支持 | — |
 | SHOWROOM | 支持 | 支持 | 直播中 | 支持 | — |
@@ -403,131 +277,104 @@
 |---|:---:|:---:|---|:---:|---|
 | 网络电视（IPTV） | 支持 | — | 本机频道 | 按播放列表分组 | — |
 
-说明：没有弹幕的几个平台，是平台不提供公开的聊天接口，或者需要登录、签名才能接入；小红书和微博直播只能关注某一场直播，不能按主播关注。平台接口时常变化，遇到打不开的请到 [Issues](https://github.com/wzgrx/PureLive/issues) 反馈。
+说明：个别海外平台存在上游账号登录、地区锁或签名风控，界面会如实提示且不崩溃；小红书与微博直播仅保留单场直播关注。遇到平台接口变更欢迎前往 [Issues](https://github.com/wzgrx/PureLive/issues) 反馈。
 
 ## 下载和安装
 
-到 [Releases](https://github.com/wzgrx/PureLive/releases/latest) 下载对应平台的安装包。
+前往 [Releases](https://github.com/wzgrx/PureLive/releases) 下载对应平台安装包：
 
 | 平台 | 系统要求 | 安装包 |
 |---|---|---|
-| **Android 手机和平板** | Android 8.0 及以上 | `…-android-arm64-v8a-release.apk`（绝大多数设备，不确定就选它）；老的 32 位设备选 `armeabi-v7a`，模拟器选 `x86_64` |
-| **Android 电视、电视盒子** | Android 8.0 及以上 | 和手机是同一个 APK：在电视上自动进入遥控器操作的电视界面（也可以在 设置 → 外观 → 界面模式 里切换） |
-| **Windows** | Windows 10、11（64 位） | `…-windows-x64-setup.exe`（安装版）或 `…-windows-x64-portable.zip`（便携版，解压即用，数据保存在程序旁边的 UserData） |
-| **Linux** | x86_64，GTK 3、OpenGL；glibc ≥ 2.38、GLIBCXX ≥ 3.4.32 | `…-linux-x64.tar.gz`：解压后运行 `pure_live`，压缩包里的 README.txt 写了怎么加到应用菜单 |
-| **macOS** | macOS 12 及以上，Intel 和 Apple 芯片 | `…-macos-universal.dmg`：打开后把“纯粹直播”拖进“应用程序”。没有苹果签名，第一次打开如果提示无法验证开发者，到 系统设置 → 隐私与安全性 点“仍要打开” |
-| **iPhone、iPad** | iOS、iPadOS 15 及以上 | `…-ios-unsigned.ipa` 用 AltStore 或 SideStore 安装（自己的 Apple ID 签名，免费账号每 7 天续签）；装了 TrollStore 的设备用 `…-ios-trollstore.ipa`（iOS 14 及更早的设备 TrollStore 也能装上，但打不开：开发框架 Flutter 最低要 iOS 15） |
+| **Android 手机和平板** | Android 8.0 及以上 | 推荐 `…-android-arm64-v8a-release.apk`（含 `sing-box`、TinyASR 与 Hy-MT3 推理引擎），旧款 32 位设备选 `armeabi-v7a` |
+| **Android 电视、电视盒子** | Android 8.0 及以上 | 与手机同一份 APK，电视上自动切换遥控器界面（亦可在 设置 → 外观 → 界面模式 手动切换） |
+| **Windows** | Windows 10 / 11（64 位） | `…-windows-x64-portable.zip`（便携版解压即用，数据保存在程序旁 `UserData`） |
+| **Linux** | x86_64，GTK 3 / OpenGL；glibc ≥ 2.38 | `…-linux-x64.tar.gz`（解压运行 `./pure_live`，内附桌面快捷方式说明） |
+| **macOS** | macOS 12 及以上（Intel / Apple Silicon） | `…-macos-universal.dmg`（未苹果公证，首次打开请在 系统设置 → 隐私与安全性 点「仍要打开」） |
+| **iPhone、iPad** | iOS / iPadOS 15 及以上 | `…-ios-unsigned.ipa`（AltStore / SideStore 自签）或 `…-ios-trollstore.ipa`（TrollStore） |
 
-Linux游客网页能力可选安装 WebKitGTK4.1（Debian/Ubuntu：`sudo apt install libwebkit2gtk-4.1-0`）。未安装时普通直播与应用启动保持可用，相关官网入口会给出能力提示。浏览器运行时不保证网站开放所有游客内容；平台风控、地区和登录限制仍按实际反馈。
+### 无损覆盖升级说明
 
-Linux文件与目录选择需要可用的用户会话D-Bus、`xdg-desktop-portal`以及桌面对应的后端（如GTK或KDE）。精简WSL/Xvfb环境需自行配置这些会话服务；相关接口见[XDG File Chooser](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.FileChooser.html)与[后端配置](https://flatpak.github.io/xdg-desktop-portal/docs/portals.conf.html)。
-
-- Android 安装时如果提示“安装未知应用”，在弹出的设置里允许当前的浏览器或文件管理器即可。
-- Linux 版没有应用内网页登录（官方登录、哔哩哔哩网页登录），可以填写 Cookie，或在手机、Windows 上登录后用“设备同步”带过来。
-
-### 从 3.x 或 4.x 升级
-
-- **直接覆盖安装，不要先卸载**：卸载会把数据一起删掉。Windows 安装版会装到原来的目录。
-- 从 3.x 升级时，第一次打开会自动导入 3.x 的设置、关注（含关注的分区）、观看历史、分组、屏蔽词、账号 Cookie、WebDAV 设置、录制任务和网络电视列表。导入只读取 3.x 的文件，不修改、不删除。
-- 保险起见，升级前可以在 3.x 的“备份与恢复”里做一次完整备份；新版可以直接恢复 3.x 的备份文件。
+- **直接覆盖安装，不要先卸载**：Android 6.1.1 沿用与 5.8 / 5.9 / 6.0 相同的正式签名证书，直接覆盖安装即可完整保留关注、历史、账号、录像与离线模型。
+- 从 3.x / 4.x 升级时，首次启动会自动导入原有关注、设置、历史、分组、屏蔽词、Cookie、录制任务与 IPTV 列表，只读不删原数据。
 
 ## 从源码构建
 
-### 构建工具链（2026-11-25）
-
-本轮升级固定Flutter 3.50.1 / Dart 3.14、Gradle 9.9.3 / AGP 9.5.3和JDK 27.0.1.1+4；Linux使用Clang 23.1.6，Windows使用Visual Studio 18.12.1，Apple固定Xcode 27.2。准确版本以`toolchain.env`为准。SDK语义补丁须在独立副本显式准备，不能直接使用未准备的共享SDK。
-
-本地文件选择与分享兼容补丁的上游版本、归档哈希、许可证和精确差异记录在 `third_party/cross_file_consumers.json` 及各包的 `PURELIVE_PATCH.md`/`PURELIVE_PATCH.diff`。最新版 cross_file 0.4 与六项依赖已统一解算；这些消费者沿用上游稳定版本号，并明确标注本地适配。
-
-工作区直接依赖已更新到当前官方版本；六项间接依赖受 Flutter SDK 或上游范围约束，保留最新可解算版本，未强行覆盖跨主版本约束。具体锁定结果见 `pubspec.lock`。
-
-需要 Linux 或 Windows 上的 Flutter 环境。工具链的版本统一写在 [`toolchain.env`](toolchain.env)（Flutter 3.50.1、Dart 3.14.0、Gradle 9.9.3、AGP 9.5.3、Kotlin 2.4.21、JDK 27、Android SDK 37.2、build-tools 37.0.0、platform-tools 37.0.3、cmdline-tools 23.0、NDK 30.0.16248370、CMake 4.1.2），升级时只改这一处（Android 构建直接读取其中的 compileSdk、build-tools、NDK、CMake；Gradle、AGP 另见 Z01）。
+工具链版本统一锁定在 [`toolchain.env`](toolchain.env)（当前：Flutter `3.50.4` · Dart `3.14.4` · Gradle `9.9.4` · AGP `9.5.3` · Kotlin `2.5.0` · JDK `27` · Android SDK `37.2`）。
 
 ```bash
 git clone https://github.com/wzgrx/PureLive.git
 cd PureLive
 
-# 1. 环境：按 toolchain.env 装好工具链，写一个环境脚本，每次构建前 source 一下
-#    （下面是示例路径，换成你自己的）
-export FLUTTER_ROOT="$HOME/tools/flutter-sdk/3.50.1-purelive"
-export JAVA_HOME="$HOME/tools/jdk-27"
-export ANDROID_HOME="$HOME/Android/Sdk"
-export PATH="$FLUTTER_ROOT/bin:$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
-python3 tools/flutter_sdk/prepare.py --apply --bootstrap-tests --sdk "$FLUTTER_ROOT"
+# 1. 拉取工作区依赖与对应平台的 FFmpegKit 预编译录制包
+flutter pub get --enforce-lockfile
+bash tools/ffmpeg_kit/fetch.sh android   # Windows: pwsh tools/ffmpeg_kit/fetch.ps1 windows
 
-# 2. 录制用的 FFmpeg 原生包：下载一次后缓存在 ~/.cache/pure_live/ffmpeg_kit，之后离线也能构建
-bash tools/ffmpeg_kit/fetch.sh android
+# 2. 运行门禁检查（--quick 为快速静态门禁，--all 含全部单测与 Widget 测试）
+bash scripts/gate.sh --all
 
-# 3. 依赖：仓库是 pub workspace，所有包共用根目录的 pubspec.lock
-flutter pub get
-
-# 4. 按 CPU 架构分别打包
+# 3. 按架构构建 Android Release APK
 cd apps/pure_live
-flutter build apk --release --split-per-abi
+flutter build apk --release --split-per-abi --target-platform android-arm64
 ```
 
-- 产物在 `apps/pure_live/build/app/outputs/flutter-apk/`，每个架构一个 APK。播放用的 libmpv 原生包由构建自动下载。
-- **Windows**：在 Windows 上装好 Flutter、Visual Studio（C++ 桌面开发）和 NuGet 8.0.0，运行 `pwsh tools/release/package_windows.ps1`，得到便携 ZIP 和 Inno Setup 7.1.1 安装包。
-- **Linux**：装好 `clang cmake ninja-build pkg-config libgtk-3-dev`，运行 `bash tools/release/package_linux.sh`，得到 `linux-x64.tar.gz`。
-- 签名密钥不在仓库里：没有 `apps/pure_live/android/key.properties` 时，release 包用调试密钥签名。
-- debug 和 profile 包的包名带 `.v4dev`、应用名是“纯粹直播 v4dev”，和正式版互不影响，适合开发调试。
-- 提交前跑门禁：`bash tools/gate/gate.sh --all`，依次检查格式、包之间的依赖方向、`dart analyze` 和全部测试，输出 `gate: passed` 才算通过。开发中改了哪个包，只跑 `bash tools/gate/gate.sh` 即可。
+更多桌面端（Windows / Linux / macOS）与 iOS 构建说明见 [DEVELOPMENT.md](docs/guides/DEVELOPMENT.md) 与 [RELEASE_PROCESS.md](docs/guides/RELEASE_PROCESS.md)。
 
 ## 项目结构
 
-内核是纯 Dart 包，可以单独测试；Flutter 只出现在播放绑定、界面组件和应用里。依赖只能从上往下，由门禁检查。
+核心能力全部拆分为严格单向依赖的工作区包（由 `tools/gate/check_deps.py` 强制校验），每个包根目录均附精简 AI 导航卡（`README.md`）：
 
 ```text
-apps/pure_live          Flutter 应用：页面、路由，Android、Windows、Linux 的原生部分和电视界面
-packages/live_ui        主题、图标和通用组件
-packages/live_player    基于 media_kit（mpv）的播放器绑定
-packages/live_media     取流管线、本地中继、播放恢复
-packages/live_record    录制：FFmpeg 分段、合并、断线续录、弹幕 XML
-packages/live_danmaku   各平台的弹幕连接、解码和过滤
-packages/live_iptv      网络电视：播放列表、节目单的解析和同步
-packages/live_cast      DLNA 投屏
-packages/live_store     存储（drift + SQLite）、设置、备份、3.x 数据迁移
-packages/live_core      数据模型、平台接口和 34 个平台的适配器
-packages/live_net       HTTP、WebSocket、代理和 Brotli 解码
-packages/live_vod       哔哩哔哩点播和音乐的核心（电视的视频、音乐模式用）
-third_party/            自己维护的 media_kit 分支、flutter_inappwebview 的 Linux 替身
-tools/                  门禁、工具链检查、FFmpeg 原生包、效果图工具
-docs/                   开发计划、模块记录、界面设计和功能清点
+apps/pure_live/         Flutter 主应用（手机/平板/桌面/TV 界面、路由与各端原生通道）
+packages/
+  live_ui/              设计系统令牌、图标、三态主题与 13 支柱交互组件
+  live_player/          基于 media_kit（libmpv）的播放器会话、租约刷新与字幕桥接
+  live_media/           取流管线、本地中继与 FLV/HLS 零额外连接音频分流钩子
+  live_translate/       实时语音/字幕/弹幕翻译内核、词库、OpenCode Go 预设与离线模型管理
+  live_proxy/           多协议代理订阅解析、本机端口探测与智能节点选优引擎
+  live_record/          FFmpeg 分段录制、断线续录、弹幕 XML 与双语 SRT 原子导出
+  live_danmaku/         29+ 平台弹幕连接、解码与零重叠过滤
+  live_iptv/            网络电视播放列表与 EPG 节目单解析同步
+  live_cast/            DLNA 投屏发现与控制
+  live_store/           Drift SQLite、加密密钥库与 7 类隔离备份
+  live_core/            统一数据契约与 34 平台适配器
+  live_net/             HTTP/WebSocket、代理策略与 Brotli 解码
+  live_vod/             公开回放、点播与 TV 音乐内核
+native/                 sing-box（Go）、purelive_llama（C++）与 purelive_tinyasr（Rust）原生桥接源码
+third_party/            自维护 media_kit 分支与桌面端兼容层
+scripts/gate.sh         全仓一键门禁入口（--quick / --all / --member）
+docs/                   架构、维护指南、版本说明与实机媒体资产
 ```
 
-开发计划和进度见 [docs/PLAN.md](docs/PLAN.md)，界面设计见 [docs/specs/UI.md](docs/specs/UI.md)，功能清点见 [docs/inventory/FEATURES.md](docs/inventory/FEATURES.md)。
+架构说明见 [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md)，AI 协作入口见 [AGENTS.md](AGENTS.md) 与 [AI_MAINTENANCE_GUIDE.md](docs/guides/AI_MAINTENANCE_GUIDE.md)。
 
 ## 路线图
 
-按 [D-092 / 维护方针](MAINTENANCE.md) 恢复功能需求与开发；下表列出已交付范围，后续需求按可行性和验证结果推进。
-
-| 客户端 | 5.7.4（现在） | 以后 |
+| 客户端 | 6.1.1 正式版构建与功能 | 验证范围 |
 |---|---|---|
-| **Android 手机和平板** | 正式版：液态玻璃底栏、阻尼和弹簧动效，八个平台的官方登录，15 种界面语言 | 持续修平台变化 |
-| **Android 电视** | 正式版：直播、视频（哔哩哔哩点播）、音乐三个模式，壁纸，电视样式的设置目录，扫码用手机输入 | 在更多电视真机上验证和调整 |
-| **Windows** | 正式版：自绘标题栏、托盘、关闭时的选择、开机启动、桌面小窗、在新窗口打开直播间、官方登录、KICK 播放和聊天 | 持续长时间播放与安装版覆盖验收 |
-| **Linux** | 正式版：和 Windows 同一套桌面外壳 | bug与稳定性；网页登录需求按验证推进 |
-| **macOS** | 测试版：Mac 的标题栏、菜单栏和快捷键，关窗口不退出，菜单栏图标；在 GitHub 的苹果构建机上构建，没有在真机上用过 | bug、稳定性与验证 |
-| **iOS、iPadOS** | 测试版：界面同 Android，iPad 接键盘有 ⌘ 快捷键和快捷键列表，从别的应用分享进来，后台和锁屏播放；未签名 IPA 和 TrollStore 包，只在模拟器上打开过 | bug、稳定性与验证；新增需求按验证推进 |
+| **Android 手机** | `arm64-v8a` 与 `armeabi-v7a` 沿用 5.8 / 5.9 / 6.0 正式签名（#361），均内置 16 KB ELF 对齐的 `libpurelive_tinyasr.so`。ARM64 另含 `libpurelive_singbox.so`、`libpurelive_llama.so` | Redmi ARM64 实测通过 35 源巡检、30 分钟混合压测、多画面（#363）、Hy-MT3 ARM64 测试与 Twitch 实流小窗翻译弹幕/迷你字幕/无损回切（0 异常日志）。哔哩哔哩直播语音字幕实测 18 ms，TinyLID 国内无代理直连下载并通过 SHA-256 校验 |
+| **Android 平板 / 折叠屏** | 与手机共用 APK | 宽屏 Widget 测试通过，长时间真机测试待完成 |
+| **Android TV** | 共用 APK，修复 D-Pad 焦点、布局和更新镜像选择（#362） | 自动化回归通过，实体电视 [未实测] |
+| **Windows x64** | 内置 `purelive_singbox.dll`、`purelive_llama.dll`、`purelive_tinyasr.dll` 和 FFmpeg AAC 解码。通过 `WS_CLIPCHILDREN` 与带代次标记的启动帧修复冷启动白窗，新增一级切房入口（#365） | Windows 宿主机实跑，退出码 `0` |
+| **Linux x64** | 内置 `libpurelive_singbox.so`、`libpurelive_llama.so`、`libpurelive_tinyasr.so` 和 FFmpeg AAC 解码 | WSLg 实跑，退出码 `0` |
+| **macOS / iOS / iPadOS** | GitHub Actions `macos-26`（#364）构建 iOS/iPadOS IPA 和 macOS 通用包。后者按发布配置包含 ad-hoc 签名的 `libpurelive_tinyasr.dylib` 与 `libpurelive_singbox.dylib` | `macos-26` CI 产物构建与 `codesign --verify --deep --strict` 全绿通过，本地 Apple 真机 [未实测] |
 
 ## 反馈和参与
 
-- 维护范围内遇到bug，请到 [Issues](https://github.com/wzgrx/PureLive/issues/new/choose) 选一个表单提交：[问题反馈](https://github.com/wzgrx/PureLive/issues/new?template=1-bug.yml)、[直播平台失效](https://github.com/wzgrx/PureLive/issues/new?template=2-platform.yml)、[翻译和文字](https://github.com/wzgrx/PureLive/issues/new?template=4-translation.yml)。版本、设备、复现步骤是必填的；播放、闪退和平台问题请附“设置 → 日志管理”里导出的日志（先把记录等级调到“调试”）。
-- 提交以后会经过哪些步骤（待分类、需要补充信息、已复现、已计划、已修复待发布）、多久有回复、哪些不受理、功能冻结与PR要求，见 [CONTRIBUTING.md](CONTRIBUTING.md)。
-- 安全问题（例如可能泄露账号或 Cookie 的漏洞）请不要公开提 Issue，见 [SECURITY.md](SECURITY.md)，用 GitHub 的 [Security Advisory](https://github.com/wzgrx/PureLive/security/advisories/new) 私密提交，修好之前只有维护者能看到。
-- 欢迎提交 Pull Request，要求见 [CONTRIBUTING.md](CONTRIBUTING.md) 第 6 节。改动请先跑通门禁；代码规范是 very_good_analysis、行宽 120，公开接口写文档注释。
+- 遇到 Bug、平台失效、翻译优化或新功能想法，欢迎前往 [Issues](https://github.com/wzgrx/PureLive/issues/new/choose) 选择对应模板提交（问题反馈 / 功能需求 / 直播平台 / UI 与交互 / 翻译与字幕）。播放、闪退或平台问题建议附上「设置 → 日志管理」导出的日志以便快速定位。
+- 欢迎提交 Pull Request（人类与任意 AI 助手均欢迎），改动前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [AGENTS.md](AGENTS.md)，提交前跑通 `bash scripts/gate.sh --all` 即可。
+- 安全问题（如可能泄露账号 Cookie 或凭据的漏洞）请勿公开提 Issue，请按 [SECURITY.md](SECURITY.md) 通过 GitHub Security Advisory 私密上报。
 
 ## 开源许可
 
 本项目以 [GNU Affero General Public License v3.0（AGPL-3.0）](LICENSE) 发布。你可以自由地使用、学习、修改和分发；如果分发修改后的版本，或者把修改后的版本作为网络服务提供给别人使用，需要以同样的许可证公开完整的源代码，并保留原有的版权和许可声明。本软件不附带任何担保。
 
-应用用到的第三方组件按各自的许可证使用，可以在应用的“关于”页查看。
+应用用到的第三方组件按各自的许可证使用，可以在应用的「关于」页查看。
 
-本项目源自 [liuchuancong/pure_live](https://github.com/liuchuancong/pure_live)（同为 AGPL-3.0），感谢原作者和所有贡献者。5.0.0 起在这个独立仓库继续开发，代码历史从这一版开始；之前的历史保留在 [wzgrx/pure_live](https://github.com/wzgrx/pure_live)。
+本项目源自 [liuchuancong/pure_live](https://github.com/liuchuancong/pure_live)（同为 AGPL-3.0），感谢原作者和所有贡献者。5.0.0 起在 [wzgrx/PureLive](https://github.com/wzgrx/PureLive) 独立持续开发。
 
 ## 免责声明
 
-- 纯粹直播只是一个播放工具，本身不提供任何直播内容，也不在任何服务器上存储或转发直播内容。直播画面、弹幕、封面等内容的版权归各直播平台和主播所有。
-- 录制下来的内容只保存在你自己的设备上，请仅用于个人观看，尊重主播和平台的版权。
-- 本项目只用于学习和技术交流。请遵守你所在地区的法律法规和各平台的用户协议，不要用于侵犯他人权益的用途。
+- 纯粹直播只是一个本地播放与工具聚合客户端，本身不提供任何直播内容，也不在任何服务器上存储或转发直播内容。直播画面、弹幕、封面等内容的版权归各直播平台和主播所有。
+- 录制下来的视频、字幕文件与代理配置只保存在你自己的设备上，请仅用于个人观看，尊重主播和平台的版权。
+- 本项目仅用于学习和技术交流。请遵守你所在地区的法律法规和各平台的用户协议，不要用于侵犯他人权益的用途。
 - 各平台的名称和商标归其所有者所有，本项目与这些平台没有任何关联。

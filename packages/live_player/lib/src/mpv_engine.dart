@@ -10,8 +10,10 @@ import 'package:live_player/src/frame_rate.dart';
 import 'package:live_player/src/hardware_capabilities.dart';
 import 'package:live_player/src/mpv_input.dart';
 import 'package:live_player/src/mpv_options.dart';
+import 'package:live_player/src/mpv_subtitle_bridge.dart';
 import 'package:live_player/src/playback_stats.dart';
 import 'package:live_player/src/rewind_budget.dart';
+import 'package:live_translate/live_translate.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
@@ -55,10 +57,12 @@ final class MpvEngine
         PlayerEngine,
         PlaybackRate,
         PlaybackStatsSource,
+        PlaybackClockOriginSource,
         VolumeGainControl,
         LiveRewindCache,
         LiveRewindStorage,
-        VideoFrameCapture {
+        VideoFrameCapture,
+        EngineSubtitleControl {
   new _(
     this.player,
     this.controller,
@@ -78,6 +82,13 @@ final class MpvEngine
       limitBytes: config.liveRewindLimitBytes,
     );
     _gate = NativeDiagnosticGate(onError: (error) => _add(EngineError(error)));
+    _subtitleBridge = MpvSubtitleBridge(
+      player: player,
+      isDisposed: () => _disposed,
+      currentOpenGeneration: () => _diagnosticOpens,
+      setProperty: _setProperty,
+      readProperty: _readProperty,
+    );
     _bind();
   }
 
@@ -224,6 +235,7 @@ final class MpvEngine
   }
 
   late final NativeDiagnosticGate _gate;
+  late final MpvSubtitleBridge _subtitleBridge;
   final StreamController<EngineEvent> _events = StreamController.broadcast(sync: true);
   final List<StreamSubscription<Object?>> _subscriptions = [];
   VoidCallback? _frameListener;
@@ -325,6 +337,7 @@ final class MpvEngine
     final diskRewind = config.liveRewindEnabled && _diskRewindUsable && !media.onDemand && !media.audioOnly;
     _roomGainDb = media.volumeGainDb?.clamp(-12, 12);
     _diagnosticOpens++;
+    _subtitleBridge.onMediaChanged();
     _trace('open-request');
     _bufferingProbe.reset();
     _hasSource = true;
@@ -424,6 +437,20 @@ final class MpvEngine
   }
 
   @override
+  Future<double?> readDemuxerStartTimeSeconds() async {
+    if (_disposed || !_hasSource) return null;
+    final gen = _diagnosticOpens;
+    try {
+      final raw = (await _readProperty('demuxer-start-time').timeout(playbackStatsTimeout)).trim();
+      if (_disposed || !_hasSource || gen != _diagnosticOpens || raw.isEmpty) return null;
+      final value = double.tryParse(raw);
+      return value != null && value.isFinite ? value : null;
+    } on Object {
+      return null;
+    }
+  }
+
+  @override
   Future<PlaybackStats> readStats() async {
     if (_disposed || !_hasSource) return const PlaybackStats();
     final current = _diagnosticOpens;
@@ -463,9 +490,28 @@ final class MpvEngine
     _rewindBudget.reset();
     _hasSource = false;
     _bufferingProbe.reset();
+    _subtitleBridge.onMediaChanged();
     _trace('stop-request');
     return player.stop().then((_) => _trace('stop-complete'));
   }
+
+  @override
+  Future<List<SubtitleTrackInfo>> listSubtitleTracks() => _subtitleBridge.listSubtitleTracks();
+
+  @override
+  Future<bool> selectSubtitleTrack(String? trackId) => _subtitleBridge.selectSubtitleTrack(trackId);
+
+  @override
+  Future<bool> setNativeSubtitleVisible(bool visible) => _subtitleBridge.setNativeSubtitleVisible(visible);
+
+  @override
+  void updateSubtitleEpoch(TranslationEpoch epoch) => _subtitleBridge.updateSubtitleEpoch(epoch);
+
+  @override
+  Stream<SubtitleCueEvent> get subtitleCues => _subtitleBridge.subtitleCues;
+
+  @override
+  Stream<List<SubtitleTrackInfo>> get subtitleTracks => _subtitleBridge.subtitleTracks;
 
   @override
   Future<void> seek(Duration position) => player.seek(position);
@@ -548,6 +594,7 @@ final class MpvEngine
     _opens++;
     _bufferingProbe.close();
     _gate.close();
+    await _subtitleBridge.dispose();
     final listener = _frameListener;
     if (listener != null) controller.frameRevision.removeListener(listener);
     for (final subscription in _subscriptions) {

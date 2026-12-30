@@ -1,21 +1,41 @@
-# 当前维护方针
+# 维护方针 / Maintenance Policy
 
-生效：2026-11-03，依据维护者直接决定D-092。恢复接收功能需求、维护者开发和公开直播回放维护；此前功能冻结与回放停维公告已撤销，历史决定仅保留追溯。
+纯粹直播（PureLive）致力于保持开放、务实、可持续的开源社区协作模式。提交 Issue 或 Pull Request 前，请先了解以下方针。
 
-## 功能需求与bug
+## 项目维护者
 
-- 用户可以通过GitHub功能需求表单请求新增功能、平台、设置或操作优化，不要求先提供实现或PR。
-- 说明使用场景、涉及平台、期望操作和参考资料。先搜索已有及已关闭issue，一条issue聚焦一个主题。需求会评估可行性、维护成本和优先级，不以提交即承诺排期。
-- 已有功能bug、崩溃、卡死、兼容性、资源泄漏和数据安全继续优先处理；性能问题尽量附复现或测量。
-- 斗鱼、虎牙、哔哩哔哩公开直播回放继续维护，沿用现有直播间横竖屏、小窗与共享播放器体系增强。平台未公开或账号无权限的内容不伪装成已支持。
-- 因旧停维决定关闭的回放问题重新评估，验证修复或交付后再按completed关闭；不能把恢复维护本身说成bug已修复。
+- **项目负责人**：`wzgrx`
+- **AI 核心维护者**：**Google Neon**（架构设计、跨端交互体验与真机实测验收）、**GPT 6.3 Astra**（底层核心实现、并发代码审计与收口终审）
 
-## 贡献与验收
+## 一、全面开放的需求与反馈受理
 
-欢迎提交PR，也欢迎仅提交需求。不以使用某一AI模型作为需求受理门槛；贡献者说明实现、设计和实际验证材料即可，工具或模型声明可帮助审查，但不代替质量验收。
+我们**全面欢迎并开放**以下所有类型的社区参与：
 
-UI变化附设计或前后截图、受影响布局与焦点/大字/加载/错误等状态；代码说明默认值、升级兼容和维护成本，附合适回归。正式交付要求完整门禁、同源包验证、发布附件和更新源校验。没有原设备证据时如实保留验证边界。
+1. **功能需求（Feature Request）**：欢迎分享真实使用场景、交互痛点与功能构想——**不需要先写好代码或自备 PR**，清晰描述场景即可发起讨论。
+2. **Bug 反馈与稳定性问题**：欢迎反馈任何版本（推荐最新稳定/测试版）上的闪退、播放、弹幕、录制、多端适配或数据迁移问题；日志与截图能大幅加速定位，但即使一时难以导出也欢迎先提交核心复现步骤。
+3. **直播平台支持与适配修复**：欢迎反馈现有平台接口失效、清晰度/弹幕异常，也欢迎提出新直播平台支持请求或贡献适配器。
+4. **UI / UX 与无障碍优化**：欢迎针对手机、平板、桌面端、Android TV 及大字号/焦点导航提出界面布局与交互改进建议。
+5. **多语言国际化与实时翻译**：欢迎修正 15 种界面语言的翻译问题，或反馈字幕与实时翻译体验。
 
-旧的明确拒绝或原设备暂缓决定不因开放需求自动取消；有新证据或维护者明确新决定再评估。安全漏洞按SECURITY.md私下反馈，不公开Cookie、令牌、密码或个人资料。
+## 二、开放包容的贡献与 AI 辅助原则
 
-English: Feature requests and maintainer-led development are open again. Users may request features without providing a PR. Public replay support is maintained using the existing room UI and playback ownership. Requests and contributions are reviewed for feasibility, quality, compatibility and validation; acceptance does not guarantee a schedule. Historical deferred or explicitly rejected reports remain governed by their specific decisions.
+- **人类开发者与任意 AI 辅助 PR 均同等欢迎**：无论你是手写代码，还是借助 **Google Neon、GPT 6.3 Astra、DeepSeek、Qwen、Gemini、Codex 或其他任何 AI 模型** 协助开发，我们都热烈欢迎你的贡献。
+- **不设任何 AI 模型门槛**：项目**不要求**特定模型品牌、版本或推理档位。PR 能否合入**只看工程结果**：
+  - 问题定位是否准确、改动是否聚焦最小范围；
+  - 是否符合架构分层（[ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md)）与设计支柱（[DESIGN_PILLARS.md](docs/architecture/DESIGN_PILLARS.md)）；
+  - 是否包含必要的单测/回归测试，并通过 `bash scripts/gate.sh --all` 与 CI 门禁。
+- **为弱上下文/中小模型提供专门护栏**：仓库内置了 [AI 维护指南](docs/guides/AI_MAINTENANCE_GUIDE.md)、[模块地图](docs/architecture/MODULE_MAP.md) 与每个包 25–45 行的一页 `README.md`，确保各类 AI 与新手开发者都能低门槛、零踩坑地参与维护。
+
+## 三、隐私与安全红线
+
+- 任何公开 Issue、PR、日志与截图中均**严禁**包含真实 Cookie、令牌、API Key、账号密码或个人敏感信息。
+- 安全漏洞请遵循 [SECURITY.md](SECURITY.md) 通过 GitHub Security Advisories 私下报告。
+
+---
+
+### English Summary
+
+- **All contribution types are open**: Feature requests (ideas welcome — no PR required upfront), bug reports, live platform fixes/new platforms, UI/UX & accessibility suggestions, and localization/translation improvements are all openly accepted.
+- **Maintainers**: `wzgrx` (Owner), **Google Neon** (Architecture, UI/UX & Real-Device QA), and **GPT 6.3 Astra** (Core Engineering, Concurrent Audit & Final Gate).
+- **No AI model gatekeeping**: Contributions written by humans or assisted by **any AI model (including Google Neon, GPT 6.3 Astra, DeepSeek, Qwen, Gemini, Codex, etc.)** are equally welcome. PRs are reviewed strictly on code quality, architectural adherence, tests, and passing `scripts/gate.sh` / CI checks.
+- **Privacy & security**: Never post cookies, tokens, API keys, or credentials in issues or PRs. Report security vulnerabilities privately per [SECURITY.md](SECURITY.md).

@@ -268,6 +268,8 @@ Map<String, Iterable<String>> variableKeyTables() => {
 /// Interpolated literals in `lib/` that look like keys but are not
 /// translated (widget keys, file names).
 const notTranslationKeyTemplates = {
+  '**offline_models', // shared/translate/translation_host.dart: local offline model storage path
+  '**purelive_models', // shared/translate/translation_host.dart: fallback model storage path
   '*_**', // shared/backup/backup_files.dart: a numbered file name
   '*_', // shared/backup/backup_files.dart: an automatic backup name prefix
   '*_auto_', // shared/backup/backup_files.dart: an automatic backup name prefix
@@ -280,6 +282,7 @@ const notTranslationKeyTemplates = {
   'projection_*', // app/desktop/projection_channel.dart: an owned window instance id
   'pl_*', // app/music_library.dart: a playlist id
   'playlist_**', // app/iptv_legacy.dart: a copied playlist's file name
+  'sub_*', // shared/proxy/proxy_subscription_host.dart: proxy subscription record id
   'window_*_*', // app/launch_args.dart: an instance id
 };
 

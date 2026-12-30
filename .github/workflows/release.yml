@@ -1,0 +1,379 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag name (e.g. v6.1.0; defaults to current ref)
+        type: string
+        default: ''
+      prerelease:
+        description: Mark GitHub Release as pre-release
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  metadata:
+    name: Resolve Release Metadata
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      build: ${{ steps.meta.outputs.build }}
+      prefix: ${{ steps.meta.outputs.prefix }}
+      tag: ${{ steps.meta.outputs.tag }}
+      flutter_version: ${{ steps.meta.outputs.flutter_version }}
+      jdk_version: ${{ steps.meta.outputs.jdk_version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run hygiene check & extract metadata
+        id: meta
+        run: |
+          set -euo pipefail
+          python3 tools/ci/check_repo_hygiene.py
+          python3 tools/gate/check_deps.py
+          version=$(sed -n 's/^version: \([0-9.]*\)+\([0-9]*\)$/\1/p' apps/pure_live/pubspec.yaml)
+          build=$(sed -n 's/^version: \([0-9.]*\)+\([0-9]*\)$/\2/p' apps/pure_live/pubspec.yaml)
+          flutter_version=$(sed -n 's/^FLUTTER_VERSION=//p' toolchain.env)
+          jdk_version=$(sed -n 's/^JDK_FEATURE_VERSION=//p' toolchain.env)
+          tag="${{ inputs.tag }}"
+          if [[ -z "$tag" ]]; then
+            tag="${GITHUB_REF_NAME}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "prefix=PureLive-$version-$build" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "flutter_version=$flutter_version" >> "$GITHUB_OUTPUT"
+          echo "jdk_version=$jdk_version" >> "$GITHUB_OUTPUT"
+
+  android:
+    name: Build Android (arm64-v8a & armeabi-v7a)
+    needs: metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup JDK ${{ needs.metadata.outputs.jdk_version }}
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ needs.metadata.outputs.jdk_version }}
+
+      - name: Setup Flutter ${{ needs.metadata.outputs.flutter_version }}
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ needs.metadata.outputs.flutter_version }}
+          cache: true
+
+      - name: Prepare dependencies & Android FFmpegKit
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          bash tools/ffmpeg_kit/fetch.sh android
+
+      - name: Configure unified Android release signing (compatible with 5.8/5.9/6.0 installs)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for var in ANDROID_KEYSTORE_BASE64 ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD ANDROID_STORE_PASSWORD; do
+            if [[ -z "${!var:-}" ]]; then
+              echo "::error::Required signing secret $var is missing; refusing to fall back to debug signing."
+              exit 1
+            fi
+          done
+          keystore_path="$RUNNER_TEMP/purelive-release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore_path"
+          chmod 600 "$keystore_path"
+          cat > apps/pure_live/android/key.properties <<EOF
+          storePassword=${ANDROID_STORE_PASSWORD}
+          keyPassword=${ANDROID_KEY_PASSWORD}
+          keyAlias=${ANDROID_KEY_ALIAS}
+          storeFile=${keystore_path}
+          EOF
+          chmod 600 apps/pure_live/android/key.properties
+
+      - name: Build Android split APKs
+        working-directory: apps/pure_live
+        env:
+          PURELIVE_REQUIRE_RELEASE_SIGNING: "true"
+        run: |
+          set -euo pipefail
+          flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm
+
+      - name: Verify APK signing certificate matches canonical 5.8/5.9/6.0 signature
+        run: |
+          set -euo pipefail
+          apksigner=$(ls -1 "${ANDROID_SDK_ROOT:-$ANDROID_HOME}"/build-tools/*/apksigner | sort -V | tail -n 1)
+          expected_sha="1e832295a696cf8210bca063e458bad0be12dfa64939d3362ff11b8f237ff7b9"
+          for apk in \
+            apps/pure_live/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+            apps/pure_live/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk; do
+            actual_sha=$("$apksigner" verify --print-certs "$apk" | awk '/certificate SHA-256 digest:/ {print tolower($NF); exit}')
+            echo "Verified $apk SHA-256 cert: $actual_sha"
+            if [[ "$actual_sha" != "$expected_sha" ]]; then
+              echo "::error::Signing mismatch on $apk: got=$actual_sha expected=$expected_sha"
+              exit 1
+            fi
+            unzip -l "$apk" | grep -F 'libpurelive_tinyasr.so'
+          done
+
+      - name: Cleanup temporary signing material
+        if: always()
+        run: |
+          rm -f apps/pure_live/android/key.properties "$RUNNER_TEMP/purelive-release.keystore"
+
+      - name: Collect Android artifacts
+        run: |
+          set -euo pipefail
+          prefix="${{ needs.metadata.outputs.prefix }}"
+          mkdir -p dist/android
+          cp apps/pure_live/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+            "dist/android/$prefix-android-arm64-v8a-release.apk"
+          cp apps/pure_live/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk \
+            "dist/android/$prefix-android-armeabi-v7a-release.apk"
+          ls -lh dist/android
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-android
+          path: dist/android/*
+          if-no-files-found: error
+
+  windows:
+    name: Build Windows (x64)
+    needs: metadata
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Flutter ${{ needs.metadata.outputs.flutter_version }}
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ needs.metadata.outputs.flutter_version }}
+          cache: true
+
+      - name: Setup Go for embedded sing-box DLL
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27'
+          cache-dependency-path: native/singbox_loopback/go.sum
+
+      - name: Restore cached purelive_llama.dll
+        id: cache-llama-win
+        uses: actions/cache@v6
+        with:
+          path: native/purelive_llama/build/purelive_llama.dll
+          key: purelive-llama-win-x64-3234c400-${{ hashFiles('native/purelive_llama/purelive_llama.*', 'native/purelive_llama/build_windows.ps1') }}
+
+      - name: Setup Rust for TinyASR
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Restore cached purelive_tinyasr.dll
+        uses: actions/cache@v6
+        with:
+          path: native/purelive_tinyasr/build
+          key: >-
+            purelive-tinyasr-win-x64-${{ hashFiles('native/purelive_tinyasr/Cargo.toml',
+            'native/purelive_tinyasr/src/**', 'native/purelive_tinyasr/build_windows.ps1') }}
+
+      - name: Build native Windows sing-box, Hy-MT3 llama & TinyASR DLLs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          pwsh -NoProfile -File native\singbox_loopback\build_windows.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path native\purelive_tinyasr\build\purelive_tinyasr.dll -PathType Leaf)) {
+            pwsh -NoProfile -File native\purelive_tinyasr\build_windows.ps1
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          if (-not (Test-Path native\purelive_llama\build\purelive_llama.dll)) {
+            $llamaSrc = Join-Path $env:RUNNER_TEMP 'llama_src'
+            git init $llamaSrc
+            git -C $llamaSrc remote add origin https://github.com/ggml-org/llama.cpp.git
+            git -C $llamaSrc fetch --depth 1 origin 3234c400b5191de9bab75da54f77ef7c700f6f34
+            git -C $llamaSrc checkout --detach FETCH_HEAD
+            pwsh -NoProfile -File native\purelive_llama\build_windows.ps1 -LlamaSrc $llamaSrc -WorkDir (Join-Path $env:RUNNER_TEMP 'llama_win_build') -RepoRoot $PWD.Path
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Prepare dependencies & Windows FFmpegKit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          flutter pub get --enforce-lockfile
+          pwsh -NoProfile -File tools\ffmpeg_kit\fetch.ps1 windows
+
+      - name: Build & pack Windows x64 portable archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $prefix = "${{ needs.metadata.outputs.prefix }}"
+          Push-Location apps\pure_live
+          try {
+            flutter build windows --release
+          } finally { Pop-Location }
+          New-Item -ItemType Directory -Force dist\windows | Out-Null
+          $release = "apps\pure_live\build\windows\x64\runner\Release"
+          if (-not (Test-Path "$release\purelive_tinyasr.dll" -PathType Leaf)) {
+            throw "Missing purelive_tinyasr.dll in $release"
+          }
+          $stage = Join-Path $env:RUNNER_TEMP "$prefix-windows-x64-portable"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Get-ChildItem -LiteralPath $release -Force |
+            Where-Object { $_.Name -ne 'UserData' -and $_.Extension -ne '.log' } |
+            Copy-Item -Destination $stage -Recurse
+          Compress-Archive -Path "$stage\*" -DestinationPath "dist\windows\$prefix-windows-x64-portable.zip" -Force
+          Get-ChildItem dist\windows
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-windows
+          path: dist/windows/*
+          if-no-files-found: error
+
+  linux:
+    name: Build Linux (x64)
+    needs: metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Linux build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libmpv-dev mpv libepoxy-dev
+
+      - name: Setup Flutter ${{ needs.metadata.outputs.flutter_version }}
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ needs.metadata.outputs.flutter_version }}
+          cache: true
+
+      - name: Setup Go for embedded sing-box .so
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27'
+          cache-dependency-path: native/singbox_loopback/go.sum
+
+      - name: Restore cached libpurelive_llama.so
+        id: cache-llama-linux
+        uses: actions/cache@v6
+        with:
+          path: native/purelive_llama/build/libpurelive_llama.so
+          key: purelive-llama-linux-x64-3234c400-${{ hashFiles('native/purelive_llama/purelive_llama.*', 'native/purelive_llama/build_linux.sh') }}
+
+      - name: Setup Rust for TinyASR
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Restore cached libpurelive_tinyasr.so
+        uses: actions/cache@v6
+        with:
+          path: native/purelive_tinyasr/build
+          key: >-
+            purelive-tinyasr-linux-x64-${{ hashFiles('native/purelive_tinyasr/Cargo.toml',
+            'native/purelive_tinyasr/src/**', 'native/purelive_tinyasr/build_linux.sh') }}
+
+      - name: Build native Linux sing-box, Hy-MT3 llama & TinyASR .so
+        run: |
+          set -euo pipefail
+          bash native/singbox_loopback/build_linux.sh
+          if [[ ! -s native/purelive_tinyasr/build/libpurelive_tinyasr.so ]]; then
+            bash native/purelive_tinyasr/build_linux.sh
+          fi
+          if [[ ! -f native/purelive_llama/build/libpurelive_llama.so ]]; then
+            llama_src="$RUNNER_TEMP/llama_src"
+            git init "$llama_src"
+            git -C "$llama_src" remote add origin https://github.com/ggml-org/llama.cpp.git
+            git -C "$llama_src" fetch --depth 1 origin 3234c400b5191de9bab75da54f77ef7c700f6f34
+            git -C "$llama_src" checkout --detach FETCH_HEAD
+            LLAMA_SRC="$llama_src" LLAMA_BUILD="$RUNNER_TEMP/llama_linux_x64" bash native/purelive_llama/build_linux.sh
+          fi
+
+      - name: Prepare dependencies & build Linux archive
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          bash tools/ffmpeg_kit/fetch.sh linux
+          mkdir -p dist/linux
+          bash tools/release/package_linux.sh dist/linux
+          test -s apps/pure_live/build/linux/x64/release/bundle/lib/libpurelive_tinyasr.so
+          tar -tzf dist/linux/*.tar.gz | grep -F '/lib/libpurelive_tinyasr.so'
+          ls -lh dist/linux
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-linux
+          path: dist/linux/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [metadata, android, windows, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt & publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.metadata.outputs.tag }}
+          VERSION: ${{ needs.metadata.outputs.version }}
+          BUILD: ${{ needs.metadata.outputs.build }}
+          PRERELEASE: ${{ inputs.prerelease || contains(needs.metadata.outputs.tag, '-') }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum * | tee SHA256SUMS.txt
+          cd ..
+          notes="docs/releases/$VERSION.md"
+          extra_args=()
+          if [[ -f "$notes" ]]; then
+            extra_args+=(--notes-file "$notes")
+          else
+            extra_args+=(--generate-notes)
+          fi
+          if [[ "$PRERELEASE" == "true" ]]; then
+            extra_args+=(--prerelease)
+          fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "PureLive $VERSION ($BUILD)" \
+              "${extra_args[@]}"
+          fi

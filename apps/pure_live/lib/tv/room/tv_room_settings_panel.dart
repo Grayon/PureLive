@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:live_ui/live_ui.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pure_live/features/live_play/logic/predictive_back.dart';
 import 'package:pure_live/features/live_play/logic/room_controller.dart';
 import 'package:pure_live/i18n/i18n.dart';
 import 'package:pure_live/shared/rooms/room_area.dart';
@@ -54,6 +55,8 @@ class TvRoomSettingsPanel extends StatefulWidget {
     this.onLiveRewind,
     this.onRoomArea,
     this.onRefresh,
+    this.softwareDecodeActive = false,
+    this.onToggleSoftwareDecode,
     this.onGain,
     this.onChatList,
     this.chatFocus,
@@ -62,6 +65,7 @@ class TvRoomSettingsPanel extends StatefulWidget {
     this.captureFocus,
     this.onCaptureFrame,
     this.onCaptureFocus,
+    this.onLiveTranslation,
     super.key,
   });
 
@@ -104,6 +108,12 @@ class TvRoomSettingsPanel extends StatefulWidget {
   /// Reloads the live stream.
   final VoidCallback? onRefresh;
 
+  /// Whether session-only software decoding is currently active (#332).
+  final bool softwareDecodeActive;
+
+  /// Toggles session-only software decoding for the current room visit (#332).
+  final VoidCallback? onToggleSoftwareDecode;
+
   /// Opens the TV audio gain slider dialog.
   final VoidCallback? onGain;
 
@@ -127,6 +137,9 @@ class TvRoomSettingsPanel extends StatefulWidget {
 
   /// Focus change callback for frame capture button.
   final ValueChanged<bool>? onCaptureFocus;
+
+  /// Opens the single-focus Android TV real-time translation D-Pad dialog.
+  final VoidCallback? onLiveTranslation;
 
   /// Standardized Forced-Dark TV room drawer width (380dp on 960×540 canvas).
   static const double width = 380;
@@ -265,6 +278,21 @@ class _TvRoomSettingsPanelState extends State<TvRoomSettingsPanel> {
                 description: roomAreaNavigationLabel(widget.controller.room),
                 onTap: widget.onRoomArea,
               ),
+            if (widget.onLiveTranslation != null)
+              TvOptionRow(
+                key: const ValueKey('tv-room-live-translation'),
+                label: '实时字幕与翻译',
+                onTap: widget.onLiveTranslation,
+              ),
+            if (widget.onToggleSoftwareDecode != null)
+              TvOptionRow(
+                key: const ValueKey('tv-room-software-decode'),
+                label: i18nChinese ? '本场临时软解' : 'Temporary software decode',
+                description: widget.softwareDecodeActive
+                    ? (i18nChinese ? '已开启（仅本场生效，应对绿屏/撕裂）' : 'Active for this room visit only')
+                    : (i18nChinese ? '仅本次进入生效，不影响全局硬解设置' : 'Current visit only; keeps global hardware decode'),
+                onTap: widget.onToggleSoftwareDecode,
+              ),
           ],
         ),
       ),
@@ -285,9 +313,11 @@ class _TvRoomSettingsPanelState extends State<TvRoomSettingsPanel> {
         widget.onLiveRewind != null ||
         widget.onRoomArea != null ||
         widget.onRefresh != null ||
+        widget.onToggleSoftwareDecode != null ||
         widget.onGain != null ||
         widget.onChatList != null ||
         widget.onSuperChat != null ||
+        widget.onLiveTranslation != null ||
         widget.onCaptureFrame != null;
     final tabs = [
       for (final tab in TvRoomSettingsTab.values)
@@ -298,16 +328,7 @@ class _TvRoomSettingsPanelState extends State<TvRoomSettingsPanel> {
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
-      onKeyEvent: (node, event) {
-        if (event is KeyUpEvent) return KeyEventResult.ignored;
-        if (event.logicalKey == LogicalKeyboardKey.escape ||
-            event.logicalKey == LogicalKeyboardKey.goBack ||
-            event.logicalKey == LogicalKeyboardKey.browserBack) {
-          widget.onClose();
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
+      onKeyEvent: (node, event) => RoomBackChannel.instance.handleKeyBack(event, widget.onClose),
       child: FocusTraversalGroup(
         child: Container(
           key: const ValueKey('tv-room-settings'),

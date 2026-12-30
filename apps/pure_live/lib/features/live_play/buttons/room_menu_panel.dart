@@ -1,20 +1,58 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:live_proxy/live_proxy.dart';
 import 'package:live_store/live_store.dart';
 import 'package:live_ui/live_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pure_live/app/services.dart';
 import 'package:pure_live/features/live_play/buttons/room_menu_button.dart';
 import 'package:pure_live/features/live_play/dialogs/player_dialogs.dart';
+import 'package:pure_live/features/live_play/dialogs/room_proxy_sheet.dart';
 import 'package:pure_live/features/live_play/layout/room_panel.dart';
 import 'package:pure_live/features/live_play/logic/room_controller.dart';
 import 'package:pure_live/features/live_play/logic/room_orientation.dart';
 import 'package:pure_live/i18n/i18n.dart';
+import 'package:pure_live/shared/pillars/pillar_preferences.dart';
+import 'package:pure_live/shared/proxy/proxy_subscription_host.dart';
 import 'package:pure_live/shared/record/record_look.dart';
 import 'package:pure_live/shared/record/record_state.dart';
+import 'package:pure_live/shared/translate/translation_host.dart';
 
 export 'package:pure_live/features/live_play/buttons/stream_menu.dart' show RoomQualityLinePanel;
+
+/// Opens [RoomMenuPanel] inside PureLive's half-screen clear-scrim
+/// [showLiveFluidSheet] (`58% <= 60%`, `alpha = 0` backdrop) with single-shell
+/// [LiveSubTrayShell] sub-page navigation so upper live video stays unobstructed.
+Future<void> showRoomMenuFluidSheet(
+  BuildContext context, {
+  required LiveRoomController controller,
+  Set<RoomMenuEntry> onBars = const {},
+  bool recordInMenu = false,
+  bool audioOnlyInMenu = false,
+  bool refreshInMenu = false,
+  bool danmakuSettingsInMenu = false,
+  bool pipInMenu = false,
+  VoidCallback? onPip,
+  RoomOrientationChoice? orientation,
+}) => showLiveFluidSheet<void>(
+  context,
+  title: i18n('menu'),
+  scrollableBody: false,
+  forcedDark: Theme.of(context).brightness == Brightness.dark,
+  body: (sheetContext) => _RoomMenuBody(
+    controller: controller,
+    onClose: () => Navigator.of(sheetContext).maybePop(),
+    onBars: onBars,
+    recordInMenu: recordInMenu,
+    audioOnlyInMenu: audioOnlyInMenu,
+    refreshInMenu: refreshInMenu,
+    danmakuSettingsInMenu: danmakuSettingsInMenu,
+    pipInMenu: pipInMenu,
+    onPip: onPip,
+    orientation: orientation,
+  ),
+);
 
 /// The smallest height of a row of [RoomMenuPanel].
 const double roomMenuRowHeight = kMinInteractiveDimension;
@@ -81,6 +119,60 @@ class RoomMenuPanel extends ConsumerWidget {
   /// Per-room orientation choice (rendered inline inside Group 0).
   final RoomOrientationChoice? orientation;
 
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => RoomSidePanel(
+    key: const ValueKey('room-menu-panel'),
+    title: i18n('menu'),
+    onClose: onClose,
+    dragToClose: dragToClose,
+    child: LiveSubTrayShell(
+      key: const ValueKey('room-menu-sub-tray'),
+      showRootHeader: false,
+      initialPage: LiveTrayPage(
+        title: i18n('menu'),
+        scrollableBody: false,
+        builder: (trayContext) => _RoomMenuBody(
+          controller: controller,
+          onClose: onClose,
+          onBars: onBars,
+          recordInMenu: recordInMenu,
+          audioOnlyInMenu: audioOnlyInMenu,
+          refreshInMenu: refreshInMenu,
+          danmakuSettingsInMenu: danmakuSettingsInMenu,
+          pipInMenu: pipInMenu,
+          onPip: onPip,
+          orientation: orientation,
+        ),
+      ),
+    ),
+  );
+}
+
+class _RoomMenuBody extends ConsumerWidget {
+  const new({
+    required this.controller,
+    required this.onClose,
+    this.onBars = const {},
+    this.recordInMenu = false,
+    this.audioOnlyInMenu = false,
+    this.refreshInMenu = false,
+    this.danmakuSettingsInMenu = false,
+    this.pipInMenu = false,
+    this.onPip,
+    this.orientation,
+  });
+
+  final LiveRoomController controller;
+  final VoidCallback onClose;
+  final Set<RoomMenuEntry> onBars;
+  final bool recordInMenu;
+  final bool audioOnlyInMenu;
+  final bool refreshInMenu;
+  final bool danmakuSettingsInMenu;
+  final bool pipInMenu;
+  final VoidCallback? onPip;
+  final RoomOrientationChoice? orientation;
+
   Future<void> _choose(BuildContext row, WidgetRef ref, RoomMenuEntry entry) async {
     if (roomMenuOpensPanel(entry)) {
       await RoomMenuButton.run(row, ref, controller, entry);
@@ -89,6 +181,17 @@ class RoomMenuPanel extends ConsumerWidget {
     if (entry == RoomMenuEntry.orientation) {
       final choice = orientation;
       if (choice == null) return;
+      final tray = LiveTrayController.maybeOf(row);
+      if (tray != null) {
+        tray.pushPage(
+          LiveTrayPage(
+            title: i18n('portrait_room_override'),
+            scrollableBody: false,
+            builder: (_) => _OrientationSubTrayPage(choice: choice),
+          ),
+        );
+        return;
+      }
       final before = choice.value;
       await showRoomOrientationMenu(row, choice, onVideo: Theme.of(row).brightness == Brightness.dark);
       if (choice.value != before) onClose();
@@ -96,6 +199,17 @@ class RoomMenuPanel extends ConsumerWidget {
     }
     if (entry == RoomMenuEntry.videoFit) {
       final settings = ref.read(storeProvider).settings;
+      final tray = LiveTrayController.maybeOf(row);
+      if (tray != null) {
+        tray.pushPage(
+          LiveTrayPage(
+            title: i18n('settings_video_fit'),
+            scrollableBody: false,
+            builder: (_) => _VideoFitSubTrayPage(settings: settings, onApplied: onClose),
+          ),
+        );
+        return;
+      }
       final before = (videoFitIndexOf(settings), settings.get(Settings.videoMirror));
       await showVideoFitMenu(row, settings);
       if ((videoFitIndexOf(settings), settings.get(Settings.videoMirror)) != before) onClose();
@@ -105,76 +219,135 @@ class RoomMenuPanel extends ConsumerWidget {
     await RoomMenuButton.run(row, ref, controller, entry, onPip: onPip);
   }
 
+  void _openQuickSlotEditor(BuildContext context, WidgetRef ref) {
+    final settings = ref.read(storeProvider).settings;
+    final zh = i18nChinese;
+    final page = LiveTrayPage(
+      title: zh ? '快捷槽排序' : 'Quick Slots',
+      subtitle: zh ? '4–5 个直播间高频快捷工具' : '4–5 customizable live room quick tools',
+      builder: (_) => SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Consumer(
+          builder: (ctx, sheetRef, _) => LiveQuickSlotEditor(
+            state: watchQuickSlotState(sheetRef),
+            chinese: zh,
+            onChanged: (next) => unawaited(saveQuickSlotState(settings, next)),
+          ),
+        ),
+      ),
+    );
+    if (!LiveTrayController.pushOrFalse(context, page)) {
+      unawaited(showLiveFluidTray<void>(context, initialPage: page));
+    }
+  }
+
+  void _runQuickSlot(BuildContext context, WidgetRef ref, LiveQuickSlotId id) {
+    final entry = switch (id) {
+      LiveQuickSlotId.pip => RoomMenuEntry.pip,
+      LiveQuickSlotId.record => RoomMenuEntry.record,
+      LiveQuickSlotId.translate => RoomMenuEntry.liveTranslation,
+      LiveQuickSlotId.capture => RoomMenuEntry.captureFrame,
+      LiveQuickSlotId.audioOnly => RoomMenuEntry.audioOnly,
+      LiveQuickSlotId.sleepTimer => RoomMenuEntry.timer,
+      LiveQuickSlotId.cast => RoomMenuEntry.cast,
+      LiveQuickSlotId.proxy => RoomMenuEntry.proxy,
+    };
+    unawaited(_choose(context, ref, entry));
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final fitIndex = watchSetting(ref, Settings.videoFitIndex);
     watchSetting(ref, Settings.videoMirror);
     watchSetting(ref, Settings.localInteractionEnabled);
+    final quickSlots = watchQuickSlotState(ref);
     final settings = ref.read(storeProvider).settings;
     final recording = ref.watch(recordingProvider);
     final canRecord = recording?.available ?? false;
     final recordTask = recording == null || !canRecord ? null : recording.taskFor(controller.room);
     final recordState = recordGlyphState(recordCardState(recordTask));
-    return RoomSidePanel(
-      key: const ValueKey('room-menu-panel'),
-      title: i18n('menu'),
-      onClose: onClose,
-      dragToClose: dragToClose,
-      child: ListenableBuilder(
-        listenable: Listenable.merge([controller, ?orientation]),
-        builder: (context, _) {
-          final groups = roomMenuItems(
-            controller,
-            settings,
-            onBars: onBars,
-            record: recordInMenu && canRecord,
-            audioOnly: audioOnlyInMenu,
-            refresh: refreshInMenu,
-            danmakuSettings: danmakuSettingsInMenu,
-            pip: pipInMenu,
-            orientation: orientation,
-          );
-          return SingleChildScrollView(
-            key: const ValueKey('room-menu-list'),
-            padding: const EdgeInsets.only(bottom: AppSpacing.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final (index, group) in groups.indexed) ...[
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      AppSpacing.md,
-                      index == 0 ? AppSpacing.xxs : AppSpacing.sm,
-                      AppSpacing.md,
-                      AppSpacing.xxs,
-                    ),
-                    child: Text(
-                      roomMenuGroupTitle(roomMenuGroupOf(group.first.entry)),
-                      style: Theme.of(context).textTheme.labelMedium?.emphasis
-                          .copyWith(color: LiveColorTokens.of(context).inkSecondary),
-                    ),
+    final translationHost = ref.watch(translationHostProvider);
+    final proxyHost = ref.watch(proxySubscriptionHostProvider);
+    return ListenableBuilder(
+      listenable: Listenable.merge([controller, ?orientation, translationHost, proxyHost]),
+      builder: (context, _) {
+        final activeQuickSlots = <LiveQuickSlotId>{
+          if (controller.audioOnly) LiveQuickSlotId.audioOnly,
+          if (recordState == RecordGlyphState.recording) LiveQuickSlotId.record,
+          if (translationHost.preferences.enabled) LiveQuickSlotId.translate,
+          if (proxyHost.routingMode != ProxyRoutingMode.manual) LiveQuickSlotId.proxy,
+        };
+        final groups = roomMenuItems(
+          controller,
+          settings,
+          onBars: onBars,
+          record: recordInMenu && canRecord,
+          audioOnly: audioOnlyInMenu,
+          refresh: refreshInMenu,
+          danmakuSettings: danmakuSettingsInMenu,
+          liveTranslation: false,
+          pip: pipInMenu,
+          orientation: orientation,
+        );
+        return SingleChildScrollView(
+          key: const ValueKey('room-menu-list'),
+          padding: const EdgeInsets.only(bottom: AppSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (index, group) in groups.indexed) ...[
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    index == 0 ? AppSpacing.xxs : AppSpacing.sm,
+                    AppSpacing.md,
+                    AppSpacing.xxs,
                   ),
-                  PanelCard(
-                    key: ValueKey('room-menu-group-$index'),
-                    children: [
-                      for (final (row, item) in group.indexed)
-                        _buildEntry(
-                          context,
-                          ref,
-                          item: item,
-                          fitIndex: fitIndex,
-                          recordState: recordState,
-                          isFirst: row == 0,
-                          isLast: row == group.length - 1,
-                        ),
-                    ],
+                  child: Text(
+                    roomMenuGroupTitle(roomMenuGroupOf(group.first.entry)),
+                    style: Theme.of(context).textTheme.labelMedium?.emphasis
+                        .copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
                   ),
-                ],
+                ),
+                PanelCard(
+                  key: ValueKey('room-menu-group-$index'),
+                  children: [
+                    for (final (row, item) in group.indexed)
+                      _buildEntry(
+                        context,
+                        ref,
+                        item: item,
+                        fitIndex: fitIndex,
+                        recordState: recordState,
+                        isFirst: row == 0,
+                        isLast: row == group.length - 1,
+                      ),
+                  ],
+                ),
               ],
-            ),
-          );
-        },
-      ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, 0),
+                child: _RoomProxyNodeCard(
+                  site: controller.site.id,
+                  host: proxyHost,
+                  onReconnect: () => unawaited(controller.retry()),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, 0),
+                child: LiveQuickSlotBar(
+                  key: const ValueKey('room-menu-quick-slots'),
+                  state: quickSlots,
+                  activeSlots: activeQuickSlots,
+                  chinese: i18nChinese,
+                  onSlotTap: (id) => _runQuickSlot(context, ref, id),
+                  onCustomize: () => _openQuickSlotEditor(context, ref),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -223,6 +396,93 @@ class RoomMenuPanel extends ConsumerWidget {
   }
 }
 
+class _OrientationSubTrayPage extends StatelessWidget {
+  const new({required this.choice});
+
+  final RoomOrientationChoice choice;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final tokens = LiveColorTokens.of(context);
+    return ListenableBuilder(
+      listenable: choice,
+      builder: (context, _) => ListView(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        children: [
+          for (var i = 0; i < RoomOrientation.values.length; i++) ...[
+            ListTile(
+              key: ValueKey('room-orientation-$i'),
+              shape: const RoundedRectangleBorder(borderRadius: AppRadii.sm),
+              title: Text(roomOrientationName(RoomOrientation.values[i])),
+              subtitle: Text(
+                roomOrientationDescription(RoomOrientation.values[i]),
+                style: theme.textTheme.bodySmall?.copyWith(color: tokens.inkSecondary),
+              ),
+              trailing: choice.value == RoomOrientation.values[i]
+                  ? Icon(AppIcons.selected, color: scheme.primary)
+                  : null,
+              onTap: () => unawaited(choice.choose(RoomOrientation.values[i], remember: choice.remember)),
+            ),
+          ],
+          const Divider(height: 16),
+          SwitchListTile(
+            key: const ValueKey('room-orientation-remember'),
+            title: Text(i18n('portrait_remember_room_menu')),
+            value: choice.remember,
+            onChanged: (value) => unawaited(choice.setRemember(remember: value)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VideoFitSubTrayPage extends ConsumerWidget {
+  const new({required this.settings, required this.onApplied});
+
+  final SettingsStore settings;
+  final VoidCallback onApplied;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = watchSetting(ref, Settings.videoFitIndex);
+    final mirrored = watchSetting(ref, Settings.videoMirror);
+    final scheme = Theme.of(context).colorScheme;
+    return ListView(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xs),
+      children: [
+        for (var i = 0; i < videoFits.length; i++)
+          ListTile(
+            key: ValueKey('video-fit-$i'),
+            dense: true,
+            visualDensity: VisualDensity.compact,
+            shape: const RoundedRectangleBorder(borderRadius: AppRadii.sm),
+            title: Text(videoFitName(i)),
+            trailing: current == i ? Icon(AppIcons.selected, color: scheme.primary) : null,
+            onTap: () {
+              unawaited(settings.set(Settings.videoFitIndex, i));
+              onApplied();
+            },
+          ),
+        const Divider(height: 8),
+        SwitchListTile(
+          key: ValueKey('video-fit-${videoFits.length}'),
+          dense: true,
+          visualDensity: VisualDensity.compact,
+          title: Text(i18n('video_mirror')),
+          value: mirrored,
+          onChanged: (value) {
+            unawaited(settings.set(Settings.videoMirror, value));
+            onApplied();
+          },
+        ),
+      ],
+    );
+  }
+}
+
 /// Inline segmented `画面比例` row directly inside Group 0 of [RoomMenuPanel]
 /// (RM-044 / Sheet 16: ends nested popup-over-drawer stacking!).
 class _InlineVideoFitRow extends StatelessWidget {
@@ -239,7 +499,6 @@ class _InlineVideoFitRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final tokens = LiveColorTokens.of(context);
     return Padding(
       key: const ValueKey('room-menu-videoFit'),
       padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.xs, AppSpacing.sm, AppSpacing.xs),
@@ -264,27 +523,20 @@ class _InlineVideoFitRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: AppSpacing.xs),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: tokens.surface2,
-              borderRadius: AppRadii.sm,
-              border: Border.all(color: tokens.borderSubtle),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(2),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final idx in _quickFits)
-                    _MiniSegmentButton(
-                      key: ValueKey('room-menu-videofit-$idx'),
-                      label: _shortFitLabel(idx),
-                      selected: fitIndex == idx,
-                      onTap: () => onSelect(idx),
-                    ),
-                ],
-              ),
-            ),
+          LiveSlidingSegmentBar<int>(
+            compact: true,
+            variableWidth: true,
+            trackPadding: 2,
+            selected: _quickFits.contains(fitIndex) ? fitIndex : _quickFits.first,
+            onChanged: onSelect,
+            options: [
+              for (final idx in _quickFits)
+                LiveSegmentOption<int>(
+                  key: ValueKey('room-menu-videofit-$idx'),
+                  value: idx,
+                  label: _shortFitLabel(idx),
+                ),
+            ],
           ),
         ],
       ),
@@ -314,7 +566,6 @@ class _InlineOrientationRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final tokens = LiveColorTokens.of(context);
     final current = choice.value;
     final icon = switch (current) {
       RoomOrientation.automatic => AppIcons.orientationAuto,
@@ -345,31 +596,24 @@ class _InlineOrientationRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: AppSpacing.xs),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: tokens.surface2,
-              borderRadius: AppRadii.sm,
-              border: Border.all(color: tokens.borderSubtle),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(2),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final option in const [
-                    RoomOrientation.automatic,
-                    RoomOrientation.landscape,
-                    RoomOrientation.portrait,
-                  ])
-                    _MiniSegmentButton(
-                      key: ValueKey('room-menu-orientation-${option.name}'),
-                      label: _shortOrientationLabel(option),
-                      selected: current == option,
-                      onTap: () => unawaited(choice.choose(option, remember: choice.remember)),
-                    ),
-                ],
-              ),
-            ),
+          LiveSlidingSegmentBar<RoomOrientation>(
+            compact: true,
+            variableWidth: true,
+            trackPadding: 2,
+            selected: current,
+            onChanged: (option) => unawaited(choice.choose(option, remember: choice.remember)),
+            options: [
+              for (final option in const [
+                RoomOrientation.automatic,
+                RoomOrientation.landscape,
+                RoomOrientation.portrait,
+              ])
+                LiveSegmentOption<RoomOrientation>(
+                  key: ValueKey('room-menu-orientation-${option.name}'),
+                  value: option,
+                  label: _shortOrientationLabel(option),
+                ),
+            ],
           ),
         ],
       ),
@@ -383,42 +627,6 @@ class _InlineOrientationRow extends StatelessWidget {
       RoomOrientation.landscape => '横屏',
       RoomOrientation.portrait => '竖屏',
     };
-  }
-}
-
-class _MiniSegmentButton extends StatelessWidget {
-  const new({required this.label, required this.selected, required this.onTap, super.key});
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final tokens = LiveColorTokens.of(context);
-    final selectedInk = theme.brightness == Brightness.dark
-        ? Color.lerp(scheme.primary, tokens.ink, 0.36)!
-        : scheme.primary;
-    return Material(
-      color: selected ? tokens.brandSoft : scheme.surface.withValues(alpha: 0),
-      borderRadius: AppRadii.xs,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-          child: Text(
-            label,
-            maxLines: 1,
-            style: (selected ? theme.textTheme.labelMedium?.emphasis : theme.textTheme.labelMedium?.regular)?.copyWith(
-              color: selected ? selectedInk : tokens.inkSecondary,
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 
@@ -493,6 +701,42 @@ class RoomMenuRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _RoomProxyNodeCard extends StatelessWidget {
+  const new({required this.site, required this.host, required this.onReconnect});
+
+  final String site;
+  final ProxySubscriptionHost host;
+  final VoidCallback onReconnect;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = host.activeNodeFor(site);
+    final probe = active == null ? null : host.probeResultFor(active.id, site: site);
+    final port = host.localRelayPort;
+    final subtitle = active != null
+        ? '${active.name}${probe?.ttfbMs != null ? ' · ${probe!.ttfbMs} ms' : ''}'
+        : host.localRelayAlive
+        ? '本机代理已接管 · :$port（点此切换节点/模式）'
+        : (SiteRoutingDefaults.requiresProxyByDefault(site) ? '海外平台 · 点此接管代理或切换节点' : '当前直连 · 点此调节 VPN / 代理');
+    return PanelCard(
+      key: const ValueKey('room-menu-proxy-node'),
+      children: [
+        ListTile(
+          dense: true,
+          leading: const Icon(AppIcons.settingsAppProxy, size: AppIconSizes.md),
+          title: const Text('代理 / VPN 调节'),
+          subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+          trailing: const Icon(AppIcons.forward, size: 18),
+          onTap: () {
+            Navigator.of(context).maybePop();
+            unawaited(showLiveRoomProxySheet(context, site: site, onReconnect: onReconnect));
+          },
+        ),
+      ],
     );
   }
 }
