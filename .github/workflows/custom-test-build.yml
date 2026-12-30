@@ -4,6 +4,12 @@ on:
   push:
     branches: [integration/v6.1.1-custom]
   workflow_dispatch:
+    inputs:
+      android_mode:
+        description: Android build mode (profile = side-by-side v4dev matching devbox signing; release = com.mystyle.purelive)
+        type: choice
+        options: [profile, release]
+        default: profile
 
 permissions:
   contents: read
@@ -128,34 +134,43 @@ jobs:
           set -euo pipefail
           flutter pub get --enforce-lockfile
           bash tools/ffmpeg_kit/fetch.sh android
-      - name: Use existing custom release signing when configured
+      - name: Configure unified Android signing
         id: signing
         env:
+          REQUESTED_MODE: ${{ inputs.android_mode || 'profile' }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
         run: |
           set -euo pipefail
-          for var in ANDROID_KEYSTORE_BASE64 ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD ANDROID_STORE_PASSWORD; do
-            if [[ -z "${!var:-}" ]]; then
-              echo 'No release signing configured; build a separate debug test APK.'
-              echo 'mode=debug' >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          done
-          keystore_path="$RUNNER_TEMP/purelive-release.keystore"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore_path"
-          chmod 600 "$keystore_path"
-          cat > apps/pure_live/android/key.properties <<EOF
-          storePassword=${ANDROID_STORE_PASSWORD}
-          keyPassword=${ANDROID_KEY_PASSWORD}
-          keyAlias=${ANDROID_KEY_ALIAS}
-          storeFile=${keystore_path}
-          EOF
-          chmod 600 apps/pure_live/android/key.properties
-          echo 'mode=release' >> "$GITHUB_OUTPUT"
-      - name: Build ARM64 and ARMv7 TV-capable APKs
+          if [[ "$REQUESTED_MODE" == release ]]; then
+            for var in ANDROID_KEYSTORE_BASE64 ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD ANDROID_STORE_PASSWORD; do
+              if [[ -z "${!var:-}" ]]; then
+                echo "::error::Required signing secret $var is missing for release mode."
+                exit 1
+              fi
+            done
+            keystore_path="$RUNNER_TEMP/purelive-release.keystore"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore_path"
+            chmod 600 "$keystore_path"
+            printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=%s\n' \
+              "$ANDROID_STORE_PASSWORD" "$ANDROID_KEY_PASSWORD" "$ANDROID_KEY_ALIAS" "$keystore_path" \
+              > apps/pure_live/android/key.properties
+            chmod 600 apps/pure_live/android/key.properties
+            echo 'mode=release' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]]; then
+            mkdir -p "$HOME/.android"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+            chmod 600 "$HOME/.android/debug.keystore"
+            echo 'Restored unified devbox debug.keystore to ~/.android/debug.keystore for side-by-side v4dev profile build.'
+          else
+            echo '::warning::ANDROID_KEYSTORE_BASE64 not configured; falling back to ephemeral runner debug.keystore.'
+          fi
+          echo 'mode=profile' >> "$GITHUB_OUTPUT"
+      - name: Build Android TV APK
         working-directory: apps/pure_live
         env:
           BUILD_MODE: ${{ steps.signing.outputs.mode }}
@@ -164,7 +179,7 @@ jobs:
           if [[ "$BUILD_MODE" == release ]]; then
             PURELIVE_REQUIRE_RELEASE_SIGNING=true flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm
           else
-            flutter build apk --debug --target-platform android-arm64,android-arm
+            flutter build apk --profile --target-platform android-arm64
           fi
       - name: Verify APKs and collect artifacts
         env:
@@ -173,7 +188,7 @@ jobs:
           set -euo pipefail
           mkdir -p out-tv
           apksigner=$(ls -1 "${ANDROID_SDK_ROOT:-$ANDROID_HOME}"/build-tools/*/apksigner | sort -V | tail -n 1)
-          for apk in apps/pure_live/build/app/outputs/flutter-apk/*-$BUILD_MODE.apk; do
+          for apk in apps/pure_live/build/app/outputs/flutter-apk/*-"$BUILD_MODE".apk; do
             test -f "$apk"
             "$apksigner" verify --print-certs "$apk"
             cp "$apk" "out-tv/PureLive-6.1.1-custom-tv-$(basename "$apk")"
@@ -181,7 +196,7 @@ jobs:
           (cd out-tv && sha256sum *.apk > SHA256SUMS.txt)
       - name: Cleanup signing files
         if: always()
-        run: rm -f apps/pure_live/android/key.properties "$RUNNER_TEMP/purelive-release.keystore"
+        run: rm -f apps/pure_live/android/key.properties "$RUNNER_TEMP/purelive-release.keystore" "$HOME/.android/debug.keystore"
       - uses: actions/upload-artifact@v7
         with:
           name: purelive-custom-android-tv
