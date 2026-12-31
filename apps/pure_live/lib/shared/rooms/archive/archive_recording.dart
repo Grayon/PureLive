@@ -180,7 +180,7 @@ class ArchiveRecordingTile extends StatelessWidget {
 @immutable
 final class ArchiveSelection {
   /// The creator room is optional for standalone official-video catalogs.
-  const new({required this.recording, this.recordings = const [], this.room});
+  const new({required this.recording, this.recordings = const [], this.room, this.partId, this.resumeAt});
 
   /// Selected recording.
   final ArchiveRecording recording;
@@ -190,6 +190,12 @@ final class ArchiveSelection {
 
   /// Verified invoking live room, when available.
   final LiveRoom? room;
+
+  /// Optional initial part identifier preserved across session reopens.
+  final String? partId;
+
+  /// Optional PTS-protected resume position preserved across session reopens.
+  final Duration? resumeAt;
 
   /// Identity used only in memory when the catalog has no live-room id.
   LiveRoom get presenter =>

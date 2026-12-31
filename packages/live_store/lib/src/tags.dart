@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:live_core/live_core.dart';
 import 'package:live_store/src/database.dart';
 import 'package:meta/meta.dart';
@@ -159,6 +161,16 @@ final class TagStore {
   Future<void> setTagsOf(LiveRoom room, List<String> tagIds) =>
       _db.write(_tables, () => _assign(room.identityKey, tagIds));
 
+  /// Clears all tag assignments for [roomIdentities] without deleting the tags.
+  Future<void> clearRooms(Iterable<String> roomIdentities) async {
+    final keys = roomIdentities.toList();
+    if (keys.isEmpty) return;
+    await _db.write(
+      _tables,
+      () => _db.run('DELETE FROM room_tags WHERE room IN (SELECT value FROM json_each(?))', [jsonEncode(keys)]),
+    );
+  }
+
   /// Adds or removes tags on the selected followed identities in one atomic
   /// operation. Existing assignments and unselected rooms keep their order.
   Future<int> changeTagsFor(Iterable<LiveRoom> rooms, List<String> tagIds, {bool remove = false}) => _db.write(
@@ -210,43 +222,46 @@ final class TagStore {
     }
   });
 
-  /// Merges [incomingTags] and [incomingAssignments] into existing tags in one
-  /// transaction. Tags match case-insensitively by name (keeping the local tag
-  /// on match); novel tags whose id collides with an existing differently-named
-  /// tag receive a fresh unique id. Room assignments are unioned in order.
-  /// Returns a map from incoming tag id to stored tag id for cascade remapping.
-  Future<Map<String, String>> mergeAll(List<StoreTag> incomingTags, Map<String, List<String>> incomingAssignments) =>
+  /// Matches tags by trimmed case-insensitive name, retaining local tags and
+  /// appending novel tags in file order. A null [incomingTags] means the file
+  /// contains assignments only, so its IDs refer to existing tags.
+  ///
+  /// Returns a direct mapping from each source ID to its stored ID. Look it
+  /// up exactly once, even for swaps. An ambiguous source ID rejects the merge.
+  Future<Map<String, String>> mergeAll(List<StoreTag>? incomingTags, Map<String, List<String>> incomingAssignments) =>
       _db.write(_tables, () async {
-        final existingTags = await all();
-        final currentAssignments = {
-          for (final MapEntry(:key, :value) in (await assignments()).entries) key: [...value],
-        };
-        final byName = {for (final tag in existingTags) tag.name.trim().toLowerCase(): tag};
-        final usedIds = {for (final tag in existingTags) tag.id};
+        final existing = await all();
+        final byName = {for (final tag in existing) tag.name.trim().toLowerCase(): tag.id};
+        final stored = {for (final tag in existing) tag.id};
+        final tags = incomingTags ?? const <StoreTag>[];
+        // A generated ID must not take an ID a later input tag can keep.
+        final reserved = {...stored, for (final tag in tags) tag.id.trim()};
         final idMap = <String, String>{};
-        final addedTags = <StoreTag>[];
-
-        for (final tag in incomingTags) {
-          final cleanName = tag.name.trim();
-          if (cleanName.isEmpty) continue;
-          final folded = cleanName.toLowerCase();
-          final existing = byName[folded];
-          if (existing != null) {
-            if (tag.id.isNotEmpty) idMap.putIfAbsent(tag.id, () => existing.id);
+        final added = <StoreTag>[];
+        for (final tag in tags) {
+          final source = tag.id.trim();
+          final name = tag.name.trim();
+          if (name.isEmpty) {
+            if (source.isNotEmpty) throw const FormatException('Missing imported tag name');
             continue;
           }
-          final id = tag.id.isEmpty || usedIds.contains(tag.id) ? _newId(usedIds) : tag.id;
-          usedIds.add(id);
-          final created = StoreTag(id: id, name: cleanName, description: tag.description.trim());
-          byName[folded] = created;
-          if (tag.id.isNotEmpty) idMap.putIfAbsent(tag.id, () => id);
-          addedTags.add(created);
+          final folded = name.toLowerCase();
+          final match = byName[folded];
+          final id = match ?? (source.isEmpty || stored.contains(source) ? _newId(reserved) : source);
+          if (source.isNotEmpty && idMap.putIfAbsent(source, () => id) != id) {
+            throw const FormatException('Ambiguous imported tag ID');
+          }
+          if (match != null) continue;
+          stored.add(id);
+          reserved.add(id);
+          byName[folded] = id;
+          added.add(StoreTag(id: id, name: name, description: tag.description.trim()));
         }
 
-        if (addedTags.isNotEmpty) {
+        if (added.isNotEmpty) {
           final maxPos = (await _db.rows('SELECT COALESCE(MAX(position), -1) AS p FROM tags')).single.read<int>('p');
           var position = maxPos + 1;
-          for (final tag in addedTags) {
+          for (final tag in added) {
             await _db.run('INSERT INTO tags (id, position, name, description) VALUES (?, ?, ?, ?)', [
               tag.id,
               position++,
@@ -256,20 +271,17 @@ final class TagStore {
           }
         }
 
+        final current = await assignments();
         for (final MapEntry(key: room, value: incomingIds) in incomingAssignments.entries) {
-          final roomIds = currentAssignments.putIfAbsent(room, () => []);
-          var changed = false;
+          final previous = current[room] ?? const <String>[];
+          final merged = previous.toSet();
           for (final raw in incomingIds) {
-            final trimmed = raw.trim();
-            if (trimmed.isEmpty) continue;
-            final mapped = idMap[trimmed] ?? trimmed;
-            if (!usedIds.contains(mapped) || roomIds.contains(mapped)) continue;
-            roomIds.add(mapped);
-            changed = true;
+            final source = raw.trim();
+            final id = incomingTags == null ? source : idMap[source];
+            if (id != null && stored.contains(id)) merged.add(id);
           }
-          if (changed) await _assign(room, roomIds, known: usedIds);
+          if (merged.length != previous.length) await _assign(room, merged.toList(), known: stored);
         }
-
         return Map.unmodifiable(idMap);
       });
 

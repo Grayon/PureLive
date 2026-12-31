@@ -419,9 +419,19 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
   void toggleTemporarySoftwareDecode() {
     final room = _room;
     if (!mounted || room == null) return;
+    final controller = _controller;
+    final archiveReopen = controller != null && controller.isArchive && controller.archiveSelection != null
+        ? ArchiveSelection(
+            recording: controller.archiveSelection!.recording,
+            recordings: controller.archiveSelection!.recordings,
+            room: controller.archiveSelection!.room,
+            partId: controller.archive?.video?.id,
+            resumeAt: controller.archivePosition > Duration.zero ? controller.archivePosition : null,
+          )
+        : null;
     setState(() {
       _temporarySoftwareDecode = !_temporarySoftwareDecode;
-      _open(room);
+      _open(archiveReopen?.presenter ?? room, initialArchive: archiveReopen);
     });
     _hide();
     AppNavigator.toast(
@@ -440,28 +450,20 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
     final controller = _controller;
     if (controller != null && controller.isArchive && controller.archiveSelection != null) {
       final selection = controller.archiveSelection!;
-      final partId = controller.archive?.video?.id;
-      final position = controller.archive?.position;
-      setState(
-        () => _open(
-          selection.presenter,
-          initialArchive: selection,
-          initialArchivePartId: partId,
-          initialArchiveStart: position,
-        ),
+      final reopen = ArchiveSelection(
+        recording: selection.recording,
+        recordings: selection.recordings,
+        room: selection.room,
+        partId: controller.archive?.video?.id,
+        resumeAt: controller.archivePosition > Duration.zero ? controller.archivePosition : null,
       );
+      setState(() => _open(reopen.presenter, initialArchive: reopen));
       return;
     }
     setState(() => _open(room));
   }
 
-  void _open(
-    LiveRoom room, {
-    bool automatic = false,
-    ArchiveSelection? initialArchive,
-    String? initialArchivePartId,
-    Duration? initialArchiveStart,
-  }) {
+  void _open(LiveRoom room, {bool automatic = false, ArchiveSelection? initialArchive}) {
     final audioOnly = automatic && (_controller?.audioOnly ?? false);
     _autoRoomSwitch?.setRoom(room, automatic: automatic);
     final previousClose = _closeRoom();
@@ -524,10 +526,6 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
         if (!mounted || !identical(_controller, controller)) return;
         await controller.start();
         if (!mounted || !identical(_controller, controller)) return;
-        if (initialArchive != null &&
-            (initialArchivePartId != null || (initialArchiveStart != null && initialArchiveStart > Duration.zero))) {
-          await controller.playArchive(initialArchive, partId: initialArchivePartId, start: initialArchiveStart);
-        }
         _replayScrub.syncOwner();
       }),
     );
@@ -928,7 +926,7 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
       args.onProgress?.call(
         _controller!.archiveSelection?.recording.id ?? args.selection.recording.id,
         video is BilibiliArchivePart ? video.part.page : null,
-        archive?.position ?? Duration.zero,
+        _controller!.archivePosition,
       );
     }
     _roomAreaVisit.dispose();
@@ -997,16 +995,11 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
   }
 
   Future<void> _seekReplayBy(Duration delta) async {
-    final archive = _controller?.archive;
-    if (archive == null || archive.busy || archive.duration <= Duration.zero) return;
+    final controller = _controller;
+    final archive = controller?.archive;
+    if (controller == null || archive == null || archive.busy || archive.duration <= Duration.zero) return;
     _replayScrub.cancel();
-    final target = archive.position + delta;
-    final clamped = target < Duration.zero
-        ? Duration.zero
-        : target > archive.duration
-        ? archive.duration
-        : target;
-    await archive.seek(clamped);
+    await controller.seekArchiveBy(delta);
     if (mounted && _controls) _touch();
   }
 
@@ -1926,10 +1919,12 @@ class TvLivePlayPageState extends ConsumerState<TvLivePlayPage> {
                                       controller.superChats.isNotEmpty
                                   ? _showSuperChats
                                   : null,
-                              onLiveTranslation: !isArchive ? () {
-                                _hide();
-                                unawaited(showTvTranslationMenuDialog(context));
-                              } : null,
+                              onLiveTranslation: !isArchive
+                                  ? () {
+                                      _hide();
+                                      unawaited(showTvTranslationMenuDialog(context));
+                                    }
+                                  : null,
                               onRefresh: () {
                                 _hide();
                                 unawaited(controller.load());

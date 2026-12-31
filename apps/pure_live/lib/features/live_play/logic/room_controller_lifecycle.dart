@@ -130,7 +130,7 @@ extension _RoomLifecycleOps on LiveRoomController {
       return;
     }
     if (_archiveSelection case final selection?) {
-      await playArchive(selection);
+      await playArchive(selection, partId: selection.partId, start: selection.resumeAt);
       return;
     }
     if (sleepSessionOnStart) {

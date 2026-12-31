@@ -124,7 +124,7 @@ Future<bool> confirmReplaceRestore(
 
 /// Outcome of [restoreWithPreviewResult]: whether the restore ran and, when
 /// it did, the preview and mode chosen by the user.
-typedef RestorePreviewOutcome = ({bool restored, RestorePreview? preview, RestoreMode? mode});
+typedef RestorePreviewOutcome = ({bool restored, RestorePreview? preview, RestoreMode? mode, Set<SyncPart>? parts});
 
 /// Shows what restoring [fileName] changes and asks to go on. The parts the
 /// file holds go in a ticked box each (as Obtainium's import sheet ticks its
@@ -357,7 +357,7 @@ Future<RestorePreviewOutcome> restoreWithPreviewResult(
   required String readFailedKey,
   bool showSuccessToast = true,
 }) async {
-  const empty = (restored: false, preview: null, mode: null);
+  const empty = (restored: false, preview: null, mode: null, parts: null);
   final Map<String, Object?> json;
   final RestorePreview preview;
   try {
@@ -427,5 +427,10 @@ Future<RestorePreviewOutcome> restoreWithPreviewResult(
   if (showSuccessToast) {
     AppNavigator.toast(i18n(follows ? 'recover_favorite_backup_success' : 'recover_backup_success'));
   }
-  return (restored: true, preview: preview, mode: choice.mode);
+  return (
+    restored: true,
+    preview: preview,
+    mode: choice.mode,
+    parts: selectedParts == null ? null : Set<SyncPart>.unmodifiable(selectedParts),
+  );
 }

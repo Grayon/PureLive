@@ -67,9 +67,9 @@ Future<void> mergeBackup(
 
   await _mergeSettings(store, snapshot.settings, tagIdMap: tagIdMap);
   if (snapshot.history case final rooms?) await _unionHistory(store, rooms);
-  // Preference references retain their actual IDs; never retarget the role
-  // or a priority tag through the legacy name-based tag merge.
-  if (listMetadata != null) await store.roomListPreferences.restore(listMetadata, merge: true);
+  if (listMetadata != null) {
+    await store.roomListPreferences.restore(listMetadata, merge: true, tagIdMap: tagIdMap);
+  }
   if (liveOpen != null) {
     await store.roomLiveOpen.restore([
       for (final rule in liveOpen)

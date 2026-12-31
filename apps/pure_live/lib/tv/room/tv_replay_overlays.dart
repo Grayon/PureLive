@@ -242,7 +242,7 @@ class _TvReplayControlsState extends State<TvReplayControls> {
     final room = controller.room;
     final preview = widget.scrub.preview;
     final duration = archive?.duration ?? playback.duration;
-    final position = preview?.target ?? archive?.position ?? playback.position;
+    final position = preview?.target ?? (controller.isArchive ? controller.archivePosition : playback.position);
     final busy = archive == null || archive.busy;
     final playing = playback.status == PlaybackStatus.playing;
     final qualities = controller.qualities;

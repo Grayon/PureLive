@@ -20,6 +20,7 @@ import 'package:pure_live/shared/backup/backup_contents_dialog.dart';
 import 'package:pure_live/shared/backup/backup_data.dart';
 import 'package:pure_live/shared/backup/backup_files.dart';
 import 'package:pure_live/shared/backup/backup_preview_dialog.dart';
+import 'package:pure_live/shared/backup/sync_parts.dart';
 
 /// The HTTP client of the WebDAV calls (tests replace it).
 final Provider<LiveHttp> webDavHttpProvider = Provider<LiveHttp>((ref) => ref.watch(appServicesProvider).http);
@@ -348,9 +349,10 @@ class _WebDavPageState extends ConsumerState<WebDavPage> {
         (lower.endsWith('.json.gz') || lower.endsWith('.json') || lower.endsWith('.txt'));
   }
 
-  static bool _needsUploadAfterMerge(RestorePreview preview) =>
-      preview.parts.any((part) => part.union && (part.removed > 0 || (part.mergeUpdates && part.updated > 0))) ||
-      preview.preservesLiveAlertsOnMerge;
+  static bool _needsUploadAfterMerge(RestorePreview preview, Set<SyncPart>? selectedParts) =>
+      (selectedParts == null || selectedParts.isNotEmpty) &&
+      (preview.parts.any((part) => part.union && (part.removed > 0 || (part.mergeUpdates && part.updated > 0))) ||
+          ((selectedParts == null || selectedParts.contains(SyncPart.settings)) && preview.preservesLiveAlertsOnMerge));
 
   /// One-click incremental sync against the current WebDAV folder: finds the
   /// latest backup, previews and merges it (union, defaulting to
@@ -387,13 +389,14 @@ class _WebDavPageState extends ConsumerState<WebDavPage> {
         );
         return;
       }
-      if (!_needsUploadAfterMerge(preview)) {
+      if (!_needsUploadAfterMerge(preview, outcome.parts)) {
         AppNavigator.toast(i18n('webdav_incremental_sync_up_to_date'));
         return;
       }
       final taken = {for (final entry in _entries ?? const <WebDavEntry>[]) entry.name};
       final uploadScope = preview.scope;
-      final uploadContents = preview.contents;
+      // Zero-trust secret isolation: automatic WebDAV pushback never exports local SecretStore credentials.
+      final uploadContents = preview.contents == BackupContents.data ? BackupContents.data : BackupContents.settings;
       final name = _freeName(
         backupFileName(uploadScope, ref.read(webDavClockProvider)(), contents: uploadContents),
         taken,
